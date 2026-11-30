@@ -1,6 +1,9 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import requests
+from google.auth.exceptions import TransportError
+
 from services import key_sheet
 
 K1 = 'AAAAA-BBBBB-00001'
@@ -169,6 +172,45 @@ class SyncCase(unittest.IsolatedAsyncioTestCase):
         self.request.return_value = {'pending': 1}
         self.assertFalse(await key_sheet.sync())
         self.assertEqual(self.request.call_count, 1)
+
+
+
+class TickCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.sync = AsyncMock()
+        for target, value in (('sync', self.sync), ('_fails', 0), ('_last_full', 1.0)):
+            patcher = patch.object(key_sheet, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def run_ticks(self, n):
+        with self.assertLogs(key_sheet.logger, 'INFO') as logs:
+            for _ in range(n):
+                await key_sheet.tick()
+        return [r.levelname for r in logs.records]
+
+    async def test_연결_실패는_연속_상한에서만_ERROR(self):
+        self.sync.side_effect = requests.exceptions.ReadTimeout('https://sheets.example/secret')
+        levels = await self.run_ticks(key_sheet.FAIL_ALERT + 1)
+        self.assertEqual(levels, ['WARNING'] * (key_sheet.FAIL_ALERT - 1) + ['ERROR', 'WARNING'])
+
+    async def test_성공하면_연속_횟수를_다시_셈(self):
+        self.sync.side_effect = [requests.exceptions.ConnectionError()] * (key_sheet.FAIL_ALERT - 1) + [False] + [requests.exceptions.ConnectionError()]
+        levels = await self.run_ticks(key_sheet.FAIL_ALERT + 1)
+        self.assertEqual(levels, ['WARNING'] * key_sheet.FAIL_ALERT)
+
+    async def test_상한을_넘긴_뒤_성공하면_복구를_남김(self):
+        self.sync.side_effect = [TransportError('x')] * key_sheet.FAIL_ALERT + [True]
+        levels = await self.run_ticks(key_sheet.FAIL_ALERT + 1)
+        self.assertEqual(levels[-2:], ['ERROR', 'INFO'])
+        self.assertEqual(key_sheet._fails, 0)
+
+    async def test_연결_밖의_예외는_바로_ERROR이고_주소를_남기지_않음(self):
+        self.sync.side_effect = KeyError('https://sheets.example/secret')
+        with self.assertLogs(key_sheet.logger, 'INFO') as logs:
+            await key_sheet.tick()
+        self.assertEqual([r.levelname for r in logs.records], ['ERROR'])
+        self.assertNotIn('secret', logs.output[0])
 
 
 if __name__ == '__main__':

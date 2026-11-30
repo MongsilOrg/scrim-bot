@@ -6,6 +6,9 @@ import time
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
+from google.auth.exceptions import TransportError
+from requests import RequestException
+
 from config.logging_config import get_logger
 from config.settings import settings
 from services import labs_api
@@ -24,10 +27,13 @@ API = 'https://sheets.googleapis.com/v4/spreadsheets'
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
 FIELDS = 'sheets(properties(title,index),merges,data(startRow,rowData(values(formattedValue))))'
 TIMEOUT = 20
+# 실패하면 60초마다 다시 읽으므로 약 3분 이어질 때만 ERROR로 알림
+FAIL_ALERT = 3
 
 _task: Optional[asyncio.Task] = None
 _session = None
 _last_full = 0.0
+_fails = 0
 
 
 def enabled() -> bool:
@@ -188,6 +194,26 @@ async def sync(force: bool = False) -> bool:
     return True
 
 
+async def tick() -> None:
+    global _fails
+    try:
+        await sync(force=time.monotonic() - _last_full >= FULL_SYNC_SECONDS or not _last_full)
+    except asyncio.CancelledError:
+        raise
+    except (RequestException, TransportError) as e:
+        _fails += 1
+        # 예외 문구에 시트 주소가 들어 있어 종류만 남김
+        log = logger.error if _fails == FAIL_ALERT else logger.warning
+        log(f"[서버 키] 시트 연결 실패 {_fails}회 연속: {type(e).__name__}")
+        return
+    except Exception as e:
+        logger.error(f"[서버 키] 동기화 실패: {type(e).__name__}")
+        return
+    if _fails >= FAIL_ALERT:
+        logger.info(f"[서버 키] 시트 연결 복구, 연속 실패 {_fails}회 뒤")
+    _fails = 0
+
+
 def start() -> None:
     global _task
     if not enabled() or (_task and not _task.done()):
@@ -195,13 +221,7 @@ def start() -> None:
 
     async def run() -> None:
         while True:
-            try:
-                await sync(force=time.monotonic() - _last_full >= FULL_SYNC_SECONDS or not _last_full)
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                # 예외 문구에 시트 주소가 들어 있어 종류만 남김
-                logger.error(f"[서버 키] 동기화 실패: {type(e).__name__}")
+            await tick()
             await asyncio.sleep(CHECK_SECONDS)
 
     _task = asyncio.create_task(run())
