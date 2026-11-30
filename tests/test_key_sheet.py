@@ -205,6 +205,21 @@ class TickCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(levels[-2:], ['ERROR', 'INFO'])
         self.assertEqual(key_sheet._fails, 0)
 
+    async def test_시트의_503은_같은_횟수에_세고_응답_코드를_남김(self):
+        resp = requests.Response()
+        resp.status_code = 503
+        resp.url = 'https://sheets.example/secret'
+        session = MagicMock()
+        session.get.return_value = resp
+        self.sync.side_effect = lambda force: key_sheet._read()
+        with patch.object(key_sheet, '_open', return_value=session):
+            with self.assertLogs(key_sheet.logger, 'INFO') as logs:
+                for _ in range(key_sheet.FAIL_ALERT):
+                    await key_sheet.tick()
+        self.assertEqual([r.levelname for r in logs.records][-1], 'ERROR')
+        self.assertIn('HTTPError 503', logs.output[-1])
+        self.assertNotIn('secret', ''.join(logs.output))
+
     async def test_연결_밖의_예외는_바로_ERROR이고_주소를_남기지_않음(self):
         self.sync.side_effect = KeyError('https://sheets.example/secret')
         with self.assertLogs(key_sheet.logger, 'INFO') as logs:

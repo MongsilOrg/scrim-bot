@@ -105,6 +105,8 @@ def _base() -> str:
 
 def _read() -> Optional[dict]:
     resp = _open().get(_base(), params={'includeGridData': 'true', 'fields': FIELDS}, timeout=TIMEOUT)
+    if resp.status_code == 429 or resp.status_code >= 500:
+        resp.raise_for_status()
     if resp.status_code != 200:
         logger.warning(f"[서버 키] 시트 읽기 응답 {resp.status_code}")
         return None
@@ -204,7 +206,8 @@ async def tick() -> None:
         _fails += 1
         # 예외 문구에 시트 주소가 들어 있어 종류만 남김
         log = logger.error if _fails == FAIL_ALERT else logger.warning
-        log(f"[서버 키] 시트 연결 실패 {_fails}회 연속: {type(e).__name__}")
+        status = getattr(getattr(e, 'response', None), 'status_code', None)
+        log(f"[서버 키] 시트 연결 실패 {_fails}회 연속: {type(e).__name__}{f' {status}' if status else ''}")
         return
     except Exception as e:
         logger.error(f"[서버 키] 동기화 실패: {type(e).__name__}")
