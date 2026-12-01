@@ -8,7 +8,7 @@ from config.logging_config import get_logger
 from models.team_data import TeamData
 from commands.team_pipeline import process_team_edit, process_team_registration
 from utils.layout_helpers import processing_view, send_error_message
-from utils.validators import MEMBER_NAME_RULE
+from utils.validators import MEMBER_NAME_RULE, PLAYER_RANGE
 
 if TYPE_CHECKING:
     from .roster_views import GroupRosterView
@@ -51,7 +51,7 @@ class TeamModal(Modal):
         self.add_item(self.team_name_input)
 
         self.players_input = _member_input(required=True, default=default_players)
-        self.add_item(Label(text="선수 3~4명", description=MEMBER_INPUT_DESCRIPTION, component=self.players_input))
+        self.add_item(Label(text=f"선수 {PLAYER_RANGE}", description=MEMBER_INPUT_DESCRIPTION, component=self.players_input))
 
         self.staff_input = _member_input(required=False, default=default_staff)
         self.add_item(Label(text="스태프 0~3명", description=MEMBER_INPUT_DESCRIPTION, component=self.staff_input))
@@ -112,7 +112,7 @@ class TeamEditModal(Modal):
         self.add_item(self.team_name_input)
 
         self.players_input = _member_input(required=True, default='\n'.join(source["players"]))
-        self.add_item(Label(text="선수 3~4명", description=MEMBER_INPUT_DESCRIPTION, component=self.players_input))
+        self.add_item(Label(text=f"선수 {PLAYER_RANGE}", description=MEMBER_INPUT_DESCRIPTION, component=self.players_input))
 
         self.staff_input = _member_input(required=False, default='\n'.join(source["staff"]))
         self.add_item(Label(text="스태프 0~3명", description=MEMBER_INPUT_DESCRIPTION, component=self.staff_input))

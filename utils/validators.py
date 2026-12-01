@@ -40,8 +40,8 @@ def validate_team_data(team_data) -> Tuple[bool, str]:
     try:
         players, staff = team_data.players, team_data.staff
 
-        if not 3 <= len(players) <= 4:
-            return False, f"선수는 3~4명이어야 합니다.\n지금 {len(players)}명입니다."
+        if not PLAYER_MIN <= len(players) <= PLAYER_MAX:
+            return False, f"선수는 {PLAYER_RANGE}으로 입력해주세요.\n지금 {len(players)}명입니다."
 
         if len(staff) > 3:
             return False, f"스태프는 3명까지 넣을 수 있습니다.\n지금 {len(staff)}명입니다."

@@ -177,8 +177,10 @@ class TeamSizeBoundaryTest(unittest.TestCase):
             self.assertTrue(self._validate(['a', 'b', 'c']))
         with self.subTest('선수 4명 허용'):
             self.assertTrue(self._validate(['a', 'b', 'c', 'd']))
-        with self.subTest('선수 5명 거부'):
-            self.assertFalse(self._validate(['a', 'b', 'c', 'd', 'e']))
+        with self.subTest('선수 5명 허용'):
+            self.assertTrue(self._validate(['a', 'b', 'c', 'd', 'e']))
+        with self.subTest('선수 6명 거부'):
+            self.assertFalse(self._validate(['a', 'b', 'c', 'd', 'e', 'f']))
 
     def test_staff_count_boundaries(self):
         with self.subTest('스태프 3명 허용'):
