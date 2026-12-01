@@ -221,10 +221,16 @@ class PlayersMatchingTest(unittest.TestCase):
             ['Alpha', 'Bravo'],
         ))
 
-    def test_five_player_teams_not_applied(self):
+    def test_five_player_exact_match(self):
+        self.assertTrue(self.processor._are_players_matching(
+            ['A', 'B', 'C', 'D', 'E'],
+            ['E', 'D', 'C', 'B', 'A'],
+        ))
+
+    def test_six_player_teams_not_applied(self):
         self.assertFalse(self.processor._are_players_matching(
-            ['A', 'B', 'C', 'D', 'E'],
-            ['A', 'B', 'C', 'D', 'E'],
+            ['A', 'B', 'C', 'D', 'E', 'F'],
+            ['A', 'B', 'C', 'D', 'E', 'F'],
         ))
 
 

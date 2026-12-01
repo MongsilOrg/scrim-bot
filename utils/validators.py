@@ -11,6 +11,9 @@ from services.bser_api import BSERAPIClient
 
 logger = get_logger('validators')
 
+PLAYER_MIN, PLAYER_MAX = 3, 5
+PLAYER_RANGE = f"{PLAYER_MIN}~{PLAYER_MAX}명"
+
 # 영문 경계가 없으면 Fastest, Latest, Contest도 일치함
 TEST_NICKNAME_PATTERN = re.compile(r'(?:^|[^a-z])test(?:[^a-z]|$)')
 

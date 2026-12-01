@@ -200,7 +200,7 @@ class ImageGenerator:
         out = [name for name in marks.get('out', ()) if name not in players]
         new_staff = [name for name in marks.get('staff', ()) if name not in staff]
 
-        sep = '<span class="separator">,</span>'
+        sep = '<span class="separator">,</span> '
         player_cells = [_esc(p) for p in players if p not in subs] + [_esc(p) for p in out]
         player_cells += _joined([p for p in players if p in subs])
         players_text = sep.join(player_cells) if player_cells else '-'
@@ -217,6 +217,6 @@ class ImageGenerator:
     <td>{rank}</td>
     <td>{team_cell}</td>
     {mmr_display}
-    <td>{members_cell}</td>
+    <td class="members">{members_cell}</td>
 </tr>
 """

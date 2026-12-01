@@ -13,7 +13,7 @@ from services.bser_api import BSERAPIClient
 from services import labs_ops
 from services.image_generator import ImageGenerator
 from utils.helpers import normalize_player_list
-from utils.validators import normalize_nickname_for_comparison
+from utils.validators import PLAYER_MAX, PLAYER_MIN, normalize_nickname_for_comparison
 
 from .team_data import TeamData
 from services.discord_service import DiscordService
@@ -122,7 +122,7 @@ class TeamProcessor:
     def _are_players_matching(self, players1: List[str], players2: List[str]) -> bool:
         norm_players1 = set(normalize_player_list(players1))
         norm_players2 = set(normalize_player_list(players2))
-        return norm_players1 == norm_players2 and len(norm_players1) in (3, 4)
+        return norm_players1 == norm_players2 and PLAYER_MIN <= len(norm_players1) <= PLAYER_MAX
     
     async def ensure_seeds_marked(self, teams: Dict[str, TeamData]) -> None:
         self._load_seeds_data()

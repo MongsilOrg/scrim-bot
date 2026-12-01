@@ -19,7 +19,7 @@ class GroupImageMarksTest(unittest.TestCase):
         team = TeamData(name='알파', players=['a1', 'a2', '대타<1>'])
         html = _row(team, {'sub': ['대타<1>'], 'staff': [], 'out': ['a3']})
 
-        sep = '<span class="separator">,</span>'
+        sep = '<span class="separator">,</span> '
         self.assertIn(f'a1{sep}a2{sep}a3{sep}<span class="joined">대타&lt;1&gt;</span>', html)
 
     def test_added_staff_is_coloured_after_the_staff_of_the_team(self):
