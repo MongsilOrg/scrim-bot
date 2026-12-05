@@ -411,20 +411,19 @@ class ScrimOrchestrator:
         for _ in range(LABS_RETRY_LIMIT):
             await asyncio.sleep(wait)
             wait = LABS_RETRY_SECONDS
+            if self._labs_done():
+                return
             now = get_current_kst_time()
             if not (mgr.is_scrim_date_today(now) and is_assignment_window(now)) or not mgr.groups:
                 logger.error("[Labs] 대회 생성 재시도 종료 - 시간 초과")
                 break
-            progress = self._today_progress()
-            if progress and STAGE_LABS in progress.get('done', []):
-                return
             client = mgr.client or BotManager.get_instance().get_client()
             guild = client.get_guild(settings.GUILD_ID) if client else None
             try:
                 created = bool(guild) and await self._create_labs(guild, mgr.groups)
             except Exception as e:
-                logger.error(f"[Labs] 대회 생성 재시도 중 오류: {e}", exc_info=True)
-                continue
+                logger.warning(f"[Labs] 대회 생성 재시도 중 오류: {e}")
+                created = self._labs_done()
             if created:
                 await self._alert("Labs 대회를 만들고 조 채널을 연결했습니다.")
                 return
@@ -436,10 +435,18 @@ class ScrimOrchestrator:
             "게임 ID는 경기 뒤 Labs 기록 탭에 남겨주세요."
         )
 
+    def _labs_done(self) -> bool:
+        progress = self._today_progress()
+        return bool(progress and STAGE_LABS in progress.get('done', []))
+
     async def _create_labs(self, guild, groups, waits=(0,)) -> bool:
         client = self._manager.client or BotManager.get_instance().get_client()
         if client:
-            await labs_api.flush_backups(client)
+            try:
+                await labs_api.flush_backups(client)
+            except Exception as e:
+                # 전날 게임 ID 전송이 막혀도 오늘 대회는 만듦
+                logger.error(f"[Labs] 전날 게임 ID 전송 중 오류: {e}", exc_info=True)
         try:
             await labs_api.delete_previous(guild)
         except Exception as e:

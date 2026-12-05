@@ -124,13 +124,23 @@ class LabsStageTest(LabsStateMixin, AssignmentHarness):
 
     async def test_retry_survives_error(self):
         mgr = await self._failed_manager()
-        self.create.side_effect = [None, {'status': 'ok', 'code': 'K3PQ8M', 'missing': []}]
-        flush = patch.object(labs_api, 'flush_backups', new=AsyncMock(side_effect=[OSError('x'), None, None])).start()
+        self.create.return_value = {'status': 'ok', 'code': 'K3PQ8M', 'missing': []}
+        patch.object(labs_api, 'flush_backups', new=AsyncMock(side_effect=OSError('x'))).start()
 
         await mgr._orchestrator._retry_labs(0)
 
-        self.assertEqual(flush.await_count, 3)
+        self.assertEqual(self.create.await_count, 1)
         self.assertIn('labs', mgr.assignment_progress['done'])
+
+    async def test_retry_reports_success_when_error_after_create(self):
+        mgr = await self._failed_manager()
+        self.create.return_value = {'status': 'ok', 'code': 'K3PQ8M', 'missing': []}
+        self.poll.side_effect = RuntimeError('poll')
+
+        await mgr._orchestrator._retry_labs(0)
+
+        self.assertEqual(self.create.await_count, 1)
+        self.alert_channel.send.assert_awaited_once()
 
     async def test_resume_retries_only_when_labs_missing(self):
         mgr = await self._failed_manager()
