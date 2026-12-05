@@ -380,11 +380,11 @@ class ScrimOrchestrator:
         if await self._create_labs(guild, groups, waits=(0, 5, 30)):
             return
         logger.error("[Labs] 대회 생성 실패 - 22시 전까지 다시 시도")
+        self._start_labs_retry()
         await self._alert(
             "Labs 대회를 만들지 못했습니다.\n"
             f"{settings.NEXT_SCRIM_OPEN_HOUR}시 전까지 1분마다 다시 시도합니다."
         )
-        self._start_labs_retry()
 
     def resume_labs_link(self) -> None:
         """조편성 뒤 대회 생성만 실패한 채 재시작했을 때 다시 시도"""
@@ -414,16 +414,27 @@ class ScrimOrchestrator:
             now = get_current_kst_time()
             if not (mgr.is_scrim_date_today(now) and is_assignment_window(now)) or not mgr.groups:
                 logger.error("[Labs] 대회 생성 재시도 종료 - 시간 초과")
-                return
+                break
             progress = self._today_progress()
             if progress and STAGE_LABS in progress.get('done', []):
                 return
             client = mgr.client or BotManager.get_instance().get_client()
             guild = client.get_guild(settings.GUILD_ID) if client else None
-            if guild and await self._create_labs(guild, mgr.groups):
+            try:
+                created = bool(guild) and await self._create_labs(guild, mgr.groups)
+            except Exception as e:
+                logger.error(f"[Labs] 대회 생성 재시도 중 오류: {e}", exc_info=True)
+                continue
+            if created:
                 await self._alert("Labs 대회를 만들고 조 채널을 연결했습니다.")
                 return
-        logger.error("[Labs] 대회 생성 재시도 횟수 초과")
+        else:
+            logger.error("[Labs] 대회 생성 재시도 횟수 초과")
+        await self._alert(
+            "Labs 대회를 끝내 만들지 못했습니다.\n"
+            "Labs에서 오늘 대회를 직접 만들고 조 채널을 연결해주세요.\n"
+            "게임 ID는 경기 뒤 Labs 기록 탭에 남겨주세요."
+        )
 
     async def _create_labs(self, guild, groups, waits=(0,)) -> bool:
         client = self._manager.client or BotManager.get_instance().get_client()
@@ -435,6 +446,7 @@ class ScrimOrchestrator:
             logger.error(f"[Labs] 전날 대회 삭제 중 오류: {e}", exc_info=True)
         letters = [letter for letter in (chr(ord('A') + i) for i in range(len(groups))) if letter in settings.GROUP_CHANNEL_IDS]
         if not letters:
+            self._mark_stage(STAGE_LABS)
             return True
         try:
             rosters = labs_api.group_rosters(groups)
