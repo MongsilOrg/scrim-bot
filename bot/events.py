@@ -94,6 +94,7 @@ async def _resume_after_restore(client: "ScrimBot", team_data_manager) -> None:
         team_data_manager.start_background_tasks()
         logger.info("[시작] 조편성 대기와 MMR 갱신 태스크 시작")
     else:
+        team_data_manager.resume_labs_link()
         logger.info("[시작] 조편성 후 복구 완료")
 
 

@@ -136,6 +136,9 @@ class TeamDataManager:
     async def restore_group_roster_views(self, client) -> None:
         await self._orchestrator.restore_group_roster_views(client)
 
+    def resume_labs_link(self) -> None:
+        self._orchestrator.resume_labs_link()
+
     async def update_mmr_message(self, channel: discord.TextChannel, mmr_fail_count: int = 0) -> None:
         await self._mmr_updater.update_mmr_message(channel, mmr_fail_count)
 

@@ -40,6 +40,7 @@ class LabsStageTest(LabsStateMixin, AssignmentHarness):
         patch.object(labs_api, 'delete_previous', new=AsyncMock()).start()
         self.poll = patch.object(labs_api, 'start_backup_poll').start()
         patch.object(scrim_orchestrator.asyncio, 'sleep', new=AsyncMock()).start()
+        self.retry = patch.object(scrim_orchestrator.ScrimOrchestrator, '_start_labs_retry').start()
 
     async def test_links_labs_after_group_notices(self):
         mgr = self.make_manager()
@@ -80,6 +81,56 @@ class LabsStageTest(LabsStateMixin, AssignmentHarness):
         self.assertNotIn('labs', mgr.assignment_progress['done'])
         self.assertEqual(mgr.last_auto_assignment, self.now)
         self.alert_channel.send.assert_awaited_once()
+        self.retry.assert_called_once()
+
+    async def _failed_manager(self):
+        mgr = self.make_manager()
+        self.use_groups(mgr, 1)
+        self.use_service(mgr)
+        self.create.return_value = None
+        await mgr.start_team_assignment()
+        self.alert_channel.send.reset_mock()
+        self.create.reset_mock()
+        return mgr
+
+    async def test_retry_creates_after_labs_recovers(self):
+        mgr = await self._failed_manager()
+        self.create.side_effect = [None, {'status': 'ok', 'code': 'K3PQ8M', 'missing': []}]
+
+        await mgr._orchestrator._retry_labs(0)
+
+        self.assertEqual(self.create.await_count, 2)
+        self.assertIn('labs', mgr.assignment_progress['done'])
+        self.alert_channel.send.assert_awaited_once()
+        self.poll.assert_called_once()
+
+    async def test_retry_stops_after_window(self):
+        mgr = await self._failed_manager()
+        self.now = self.now.replace(hour=22)
+
+        await mgr._orchestrator._retry_labs(0)
+
+        self.create.assert_not_awaited()
+        self.alert_channel.send.assert_not_awaited()
+
+    async def test_retry_is_bounded(self):
+        mgr = await self._failed_manager()
+
+        await mgr._orchestrator._retry_labs(0)
+
+        self.assertEqual(self.create.await_count, scrim_orchestrator.LABS_RETRY_LIMIT)
+        self.assertNotIn('labs', mgr.assignment_progress['done'])
+
+    async def test_resume_retries_only_when_labs_missing(self):
+        mgr = await self._failed_manager()
+        self.retry.reset_mock()
+        mgr.resume_labs_link()
+        self.retry.assert_called_once_with(first_wait=0)
+
+        self.retry.reset_mock()
+        mgr.assignment_progress['done'].append('labs')
+        mgr.resume_labs_link()
+        self.retry.assert_not_called()
 
     async def test_state_write_error_still_finishes(self):
         mgr = self.make_manager()

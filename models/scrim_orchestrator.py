@@ -28,6 +28,9 @@ STAGE_VOICE = 'voice'
 STAGE_OPERATORS = 'operators'
 STAGE_LABS = 'labs'
 
+LABS_RETRY_SECONDS = 60
+LABS_RETRY_LIMIT = 300
+
 DELAY_NOTICE = "조편성이 늦어지고 있습니다.\n운영진이 확인하고 있습니다."
 
 
@@ -36,6 +39,7 @@ class ScrimOrchestrator:
     def __init__(self, manager: "TeamDataManager"):
         self._manager = manager
         self._assign_lock = asyncio.Lock()
+        self._labs_retry: Optional[asyncio.Task] = None
 
     # 호스트 절전 등으로 긴 sleep이 밀릴 때의 최대 지연
     MAX_ASSIGN_WAIT_SECONDS = 3600
@@ -373,6 +377,55 @@ class ScrimOrchestrator:
         """조 공지가 조 채널을 비운 뒤에 연결해야 몽실봇 안내가 남음"""
         if not labs_api.enabled():
             return
+        if await self._create_labs(guild, groups, waits=(0, 5, 30)):
+            return
+        logger.error("[Labs] 대회 생성 실패 - 22시 전까지 다시 시도")
+        await self._alert(
+            "Labs 대회를 만들지 못했습니다.\n"
+            f"{settings.NEXT_SCRIM_OPEN_HOUR}시 전까지 1분마다 다시 시도합니다."
+        )
+        self._start_labs_retry()
+
+    def resume_labs_link(self) -> None:
+        """조편성 뒤 대회 생성만 실패한 채 재시작했을 때 다시 시도"""
+        mgr = self._manager
+        now = get_current_kst_time()
+        progress = self._today_progress()
+        if (not labs_api.enabled() or not progress or not mgr.groups
+                or STAGE_LABS in progress.get('done', [])
+                or not self.is_assignment_done_today(now)
+                or not (mgr.is_scrim_date_today(now) and is_assignment_window(now))):
+            return
+        logger.info("[Labs] 오늘 대회가 없어 생성을 다시 시도")
+        self._start_labs_retry(first_wait=0)
+
+    def _start_labs_retry(self, first_wait: int = LABS_RETRY_SECONDS) -> None:
+        if self._labs_retry and not self._labs_retry.done():
+            return
+        self._labs_retry = self._manager.spawn_task(self._retry_labs(first_wait))
+
+    async def _retry_labs(self, first_wait: int) -> None:
+        mgr = self._manager
+        wait = first_wait
+        # 조편성 시간대(17~22시)를 1분 간격으로 다 채우는 횟수
+        for _ in range(LABS_RETRY_LIMIT):
+            await asyncio.sleep(wait)
+            wait = LABS_RETRY_SECONDS
+            now = get_current_kst_time()
+            if not (mgr.is_scrim_date_today(now) and is_assignment_window(now)) or not mgr.groups:
+                logger.error("[Labs] 대회 생성 재시도 종료 - 시간 초과")
+                return
+            progress = self._today_progress()
+            if progress and STAGE_LABS in progress.get('done', []):
+                return
+            client = mgr.client or BotManager.get_instance().get_client()
+            guild = client.get_guild(settings.GUILD_ID) if client else None
+            if guild and await self._create_labs(guild, mgr.groups):
+                await self._alert("Labs 대회를 만들고 조 채널을 연결했습니다.")
+                return
+        logger.error("[Labs] 대회 생성 재시도 횟수 초과")
+
+    async def _create_labs(self, guild, groups, waits=(0,)) -> bool:
         client = self._manager.client or BotManager.get_instance().get_client()
         if client:
             await labs_api.flush_backups(client)
@@ -382,7 +435,7 @@ class ScrimOrchestrator:
             logger.error(f"[Labs] 전날 대회 삭제 중 오류: {e}", exc_info=True)
         letters = [letter for letter in (chr(ord('A') + i) for i in range(len(groups))) if letter in settings.GROUP_CHANNEL_IDS]
         if not letters:
-            return
+            return True
         try:
             rosters = labs_api.group_rosters(groups)
         except Exception as e:
@@ -391,7 +444,7 @@ class ScrimOrchestrator:
             rosters = {}
         result = None
         # 같은 날 다시 불러도 Labs가 같은 대회를 돌려줘 응답을 놓친 요청도 다시 보냄
-        for wait in (0, 5, 30):
+        for wait in waits:
             await asyncio.sleep(wait)
             try:
                 result = await labs_api.create_scrim(guild, letters, rosters=rosters)
@@ -400,18 +453,13 @@ class ScrimOrchestrator:
             if result:
                 break
         if not result:
-            logger.error("[Labs] 대회 생성 실패")
-            await self._alert(
-                "Labs 대회를 만들지 못했습니다.\n"
-                "Labs에서 오늘 대회를 직접 만들고 조 채널을 연결해주세요.\n"
-                "게임 ID는 경기 뒤 Labs 기록 탭에 남겨주세요."
-            )
-            return
+            return False
         self._mark_stage(STAGE_LABS)
         if client:
             labs_api.start_backup_poll(client)
         missing = result.get('missing') or []
         logger.info(f"[Labs] 대회 {result['code']} 연결 - 조: {', '.join(letters)}, Labs 계정 없는 운영진 {len(missing)}명")
+        return True
 
     async def _alert(self, text: str) -> None:
         client = self._manager.client or BotManager.get_instance().get_client()
