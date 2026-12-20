@@ -84,9 +84,7 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_schedule_uses_discord_timestamps(self):
         body = "\n".join(_collect_text_contents(self._view(PHASE_OPEN)))
-        self.assertRegex(body, r"<t:\d+:t> 신청 마감, 조편성 \(<t:\d+:R>\)")
-        closed = "\n".join(_collect_text_contents(self._view(PHASE_CLOSED)))
-        self.assertNotIn(":R>", closed)
+        self.assertRegex(body, r"<t:\d+:t> 신청 마감, 조편성\n")
 
     def test_buttons_disabled_after_deadline(self):
         self.assertEqual(

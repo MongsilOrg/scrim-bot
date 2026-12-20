@@ -110,8 +110,7 @@ class TeamInputView(LayoutView):
             return _kst_timestamp(scrim_month, scrim_day, hour, minute)
 
         deadline = at(settings.TEAM_REGISTRATION_DEADLINE_HOUR)
-        remaining = f" (<t:{deadline}:R>)" if phase == PHASE_OPEN else ""
-        deadline_line = f"<t:{deadline}:t> 신청 마감, 조편성{remaining}\n"
+        deadline_line = f"<t:{deadline}:t> 신청 마감, 조편성\n"
         start_line = f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
         open_line = f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작"
         if is_rest_day:
