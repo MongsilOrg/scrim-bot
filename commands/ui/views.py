@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
@@ -20,7 +21,7 @@ from models.team_data_manager import (
 )
 from models.user_team_cache import UserTeamCache
 from models.warning_manager import MASTERS_NOT_DEDUCTED
-from utils.helpers import get_current_kst_time, get_team_members, is_admin
+from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin
 
 from .modals import TeamEditModal, TeamModal
 
@@ -51,7 +52,15 @@ def dashboard_status_line(phase: str, team_count: int) -> str:
             f"{settings.TEAM_REGISTRATION_DEADLINE_HOUR}시에 신청이 마감되었습니다.\n"
             f"{settings.NEXT_SCRIM_OPEN_HOUR}시에 다음 스크림 신청이 열립니다."
         )
+    if team_count >= settings.TEAMS_PER_GROUP:
+        return f"현재 {team_count}팀이 신청했습니다."
     return f"현재 {team_count}팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
+
+
+def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
+    now = get_current_kst_time()
+    year = now.year + (1 if month < now.month else 0)
+    return int(datetime(year, month, day, hour, minute, tzinfo=KST).timestamp())
 
 
 def my_sanctions_view(summary: dict) -> LayoutView:
@@ -97,11 +106,16 @@ class TeamInputView(LayoutView):
 
         scrim_label = "자율 스크림" if is_rest_day else "스크림"
         title = f"{scrim_month}월 {scrim_day}일 {scrim_weekday} {scrim_label}"
-        deadline_line = f"`{settings.TEAM_REGISTRATION_DEADLINE_HOUR}:00` 신청 마감, 조편성\n"
-        start_line = f"`{settings.SCRIM_START_HOUR}:00` 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
-        open_line = f"`{settings.NEXT_SCRIM_OPEN_HOUR}:00` 다음 스크림 신청 시작"
+        def at(hour: int, minute: int = 0) -> int:
+            return _kst_timestamp(scrim_month, scrim_day, hour, minute)
+
+        deadline = at(settings.TEAM_REGISTRATION_DEADLINE_HOUR)
+        remaining = f" (<t:{deadline}:R>)" if phase == PHASE_OPEN else ""
+        deadline_line = f"<t:{deadline}:t> 신청 마감, 조편성{remaining}\n"
+        start_line = f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
+        open_line = f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작"
         if is_rest_day:
-            schedule = deadline_line + "`19:55` 지정된 팀 방 설정 완료\n" + start_line + open_line
+            schedule = deadline_line + f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료\n" + start_line + open_line
         else:
             schedule = deadline_line + start_line + open_line
 

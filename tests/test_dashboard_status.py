@@ -77,6 +77,17 @@ class DashboardViewTest(unittest.TestCase):
                 body = "\n".join(_collect_text_contents(self._view(phase, team_count=5)))
                 self.assertIn(line, body)
 
+    def test_cancel_warning_only_below_group_size(self):
+        full = "\n".join(_collect_text_contents(self._view(PHASE_OPEN, team_count=settings.TEAMS_PER_GROUP)))
+        self.assertIn(f"현재 {settings.TEAMS_PER_GROUP}팀이 신청했습니다.", full)
+        self.assertNotIn("미만이면", full)
+
+    def test_schedule_uses_discord_timestamps(self):
+        body = "\n".join(_collect_text_contents(self._view(PHASE_OPEN)))
+        self.assertRegex(body, r"<t:\d+:t> 신청 마감, 조편성 \(<t:\d+:R>\)")
+        closed = "\n".join(_collect_text_contents(self._view(PHASE_CLOSED)))
+        self.assertNotIn(":R>", closed)
+
     def test_buttons_disabled_after_deadline(self):
         self.assertEqual(
             [b.label for b in self._view(PHASE_OPEN).children[1].children],
