@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
-from discord.ui import ActionRow, Button, Container, LayoutView, Select, TextDisplay
+from discord.ui import ActionRow, Button, Container, LayoutView, Section, Select, TextDisplay
 
 from bot.manager import BotManager
 from config.logging_config import get_logger
@@ -118,8 +118,14 @@ class TeamInputView(LayoutView):
         else:
             schedule = deadline_line + start_line + open_line
 
+        # 운영진만 쓰는 버튼이라 참가자 버튼 줄과 떼어 휴대폰에서도 3개가 한 줄에 남게 함
+        self.manage_button = Button(label="관리", style=ButtonStyle.secondary, custom_id="scrim_dashboard_manage")
+        self.manage_button.callback = self.manage_callback
         children = [
-            TextDisplay(content=f"## {title}\n{dashboard_status_line(phase, team_count)}"),
+            Section(
+                TextDisplay(content=f"## {title}\n{dashboard_status_line(phase, team_count)}"),
+                accessory=self.manage_button,
+            ),
             TextDisplay(content=schedule),
         ]
 
@@ -149,11 +155,7 @@ class TeamInputView(LayoutView):
             label="내 제재", style=ButtonStyle.secondary, custom_id="scrim_dashboard_my_sanctions",
         )
         self.my_sanctions_button.callback = self.my_sanctions_callback
-        self.manage_button = Button(label="관리", style=ButtonStyle.secondary, custom_id="scrim_dashboard_manage")
-        self.manage_button.callback = self.manage_callback
-        self.add_item(ActionRow(
-            self.add_team_button, self.cancel_team_button, self.my_sanctions_button, self.manage_button,
-        ))
+        self.add_item(ActionRow(self.add_team_button, self.cancel_team_button, self.my_sanctions_button))
 
     async def add_team_callback(self, interaction: discord.Interaction) -> None:
         if await check_cooldown(interaction):

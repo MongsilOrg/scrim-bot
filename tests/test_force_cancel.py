@@ -52,7 +52,7 @@ class ManageButtonTest(unittest.TestCase):
         from commands.ui.views import TeamInputView
 
         view = TeamInputView(scrim_day=22, scrim_month=5, scrim_weekday="목")
-        labels = _collect_labels(view)
+        labels = _collect_labels(view) + [c.label for c in view.walk_children() if hasattr(c, "label")]
         self.assertIn("관리", labels)
         self.assertIn("신청 및 수정", labels)
         self.assertIn("취소", labels)

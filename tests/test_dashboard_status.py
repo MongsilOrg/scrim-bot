@@ -89,7 +89,7 @@ class DashboardViewTest(unittest.TestCase):
     def test_buttons_disabled_after_deadline(self):
         self.assertEqual(
             [b.label for b in self._view(PHASE_OPEN).children[1].children],
-            ["신청 및 수정", "취소", "내 제재", "관리"],
+            ["신청 및 수정", "취소", "내 제재"],
         )
         for phase in (PHASE_OPEN, PHASE_CLOSED, PHASE_ASSIGNED, PHASE_CANCELLED):
             with self.subTest(phase):
