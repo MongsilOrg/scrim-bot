@@ -105,7 +105,8 @@ class TeamInputView(LayoutView):
         super().__init__(timeout=None)
 
         scrim_label = "자율 스크림" if is_rest_day else "스크림"
-        title = f"{scrim_month}월 {scrim_day}일 {scrim_weekday} {scrim_label}"
+        # 휴대폰에서 관리 버튼 옆 제목이 한 줄에 들어가도록 짧은 날짜 형식을 씀
+        title = f"{scrim_month}/{scrim_day} ({scrim_weekday[:1]}) {scrim_label}"
         def at(hour: int, minute: int = 0) -> int:
             return _kst_timestamp(scrim_month, scrim_day, hour, minute)
 
