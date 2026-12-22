@@ -25,7 +25,6 @@ def _from_iso(raw):
 _META_FIELDS = [
     ('scrim_day', 'scrim_day', None, None, None),
     ('scrim_month', 'scrim_month', None, None, None),
-    ('scrim_channel_id', 'scrim_channel_id', None, None, None),
     ('is_team_assignment_started', 'is_team_assignment_started', None, None, False),
     ('last_auto_assignment', 'last_auto_assignment', _iso, _from_iso, None),
     ('is_maintenance', 'is_maintenance', None, None, False),

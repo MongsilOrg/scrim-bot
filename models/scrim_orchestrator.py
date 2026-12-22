@@ -187,7 +187,7 @@ class ScrimOrchestrator:
     async def _send_cancellation_notice(self, team_data_manager, team_count: int) -> None:
         try:
             client = team_data_manager.client or BotManager.get_instance().get_client()
-            channel = client.get_channel(team_data_manager.scrim_channel_id) if client and team_data_manager.scrim_channel_id else None
+            channel = client.get_channel(settings.SCRIM_CHANNEL_ID) if client else None
             if not channel:
                 raise LookupError("스크림 채널 없음")
 
@@ -247,7 +247,7 @@ class ScrimOrchestrator:
         if not delayed or (progress and STAGE_GLOBAL_NOTICE in progress.get('done', [])):
             return
         try:
-            channel = client.get_channel(mgr.scrim_channel_id) if mgr.scrim_channel_id else None
+            channel = client.get_channel(settings.SCRIM_CHANNEL_ID)
             if channel:
                 await channel.send(view=warning_view(DELAY_NOTICE, title="조편성 지연"))
         except Exception as e:
@@ -556,41 +556,25 @@ async def transition_to_next_scrim(client: "ScrimBot", channel: discord.TextChan
     old_tdm = bot_manager.get_team_data_manager()
     old_msg_id = old_tdm.dashboard_message_id
 
-    if old_tdm.mmr_message:
+    for message_id, label in ((old_tdm.mmr_message_id, "MMR 메시지"), (old_tdm.cancel_message_id, "취소 안내")):
+        if not message_id:
+            continue
         try:
-            await old_tdm.mmr_message.delete()
+            await channel.get_partial_message(message_id).delete()
         except discord.NotFound:
             pass
         except Exception as e:
-            logger.warning(f"[스크림] 이전 MMR 메시지 삭제 실패: {e}")
-    elif old_tdm.mmr_message_id:
-        try:
-            old_mmr_msg = await channel.fetch_message(old_tdm.mmr_message_id)
-            await old_mmr_msg.delete()
-        except discord.NotFound:
-            pass
-        except Exception as e:
-            logger.warning(f"[스크림] 이전 MMR 메시지 삭제 실패: {e}")
-
-    if old_tdm.cancel_message_id:
-        try:
-            await channel.get_partial_message(old_tdm.cancel_message_id).delete()
-        except discord.NotFound:
-            pass
-        except Exception as e:
-            logger.warning(f"[스크림] 이전 취소 안내 삭제 실패: {e}")
+            logger.warning(f"[스크림] 이전 {label} 삭제 실패: {e}")
 
     team_data_manager = await bot_manager.reset_team_data_manager(client)
     team_data_manager.assignment_progress = {}
     if old_msg_id:
         team_data_manager.dashboard_message_id = old_msg_id
-    team_data_manager.scrim_channel_id = settings.SCRIM_CHANNEL_ID
 
     date_info = get_next_scrim_date()
     await team_data_manager.initialize_new_scrim(
         scrim_day=date_info['day'],
         scrim_month=date_info['month'],
-        scrim_channel_id=settings.SCRIM_CHANNEL_ID,
     )
 
     team_data_manager.start_background_tasks()

@@ -67,10 +67,8 @@ class TeamDataManager:
         self.mmr_update_task: Optional[asyncio.Task] = None
         self.last_auto_assignment: Optional[datetime] = None
         self.is_team_assignment_started: bool = False
-        self.mmr_message: Optional[discord.Message] = None
         self.mmr_message_id: Optional[int] = None
         self.cancel_message_id: Optional[int] = None
-        self.scrim_channel_id: Optional[int] = None
         self._pending_tasks: set = set()
         self._kept_tasks: set = set()
         self.groups: Optional[List[List[Tuple[str, TeamData, float]]]] = None
@@ -151,11 +149,7 @@ class TeamDataManager:
         self._last_success_time = get_current_kst_time().strftime('%H:%M')
 
     def resolve_mmr_channel(self) -> Optional[discord.abc.Messageable]:
-        if self.mmr_message and self.mmr_message.channel:
-            return self.mmr_message.channel
-        if self.scrim_channel_id and self.client:
-            return self.client.get_channel(self.scrim_channel_id)
-        return None
+        return self.client.get_channel(settings.SCRIM_CHANNEL_ID) if self.client else None
 
     def mark_unverified(self, team_name: str) -> None:
         if team_name in self.unverified_teams:
@@ -205,11 +199,9 @@ class TeamDataManager:
             self.auto_assignment_task = None
             self.mmr_update_task = None
 
-            self.mmr_message = None
             self.mmr_message_id = None
             self.cancel_message_id = None
             self.is_team_assignment_started = False
-            self.scrim_channel_id = None
             self.scrim_day = None
             self.scrim_month = None
             self.groups = None
@@ -226,10 +218,9 @@ class TeamDataManager:
         except Exception as e:
             logger.error(f"[팀데이터] 초기화 실패: {e}", exc_info=True)
 
-    async def initialize_new_scrim(self, scrim_day: int, scrim_month: int, scrim_channel_id: int) -> None:
+    async def initialize_new_scrim(self, scrim_day: int, scrim_month: int) -> None:
         self.scrim_day = scrim_day
         self.scrim_month = scrim_month
-        self.scrim_channel_id = scrim_channel_id
         self.save_backup()
         self.log_state_snapshot(prefix="새스크림설정")
 
@@ -377,7 +368,7 @@ class TeamDataManager:
             mmr_alive = bool(self.mmr_update_task and not self.mmr_update_task.done())
             logger.debug(
                 f"[{prefix}] teams={len(self.teams)}, scrim_date={self.scrim_month}/{self.scrim_day}, "
-                f"scrim_channel={self.scrim_channel_id}, auto_task_alive={auto_alive}, mmr_task_alive={mmr_alive}"
+                f"auto_task_alive={auto_alive}, mmr_task_alive={mmr_alive}"
             )
         except Exception as exc:
             logger.warning(f"[팀데이터] 상태 스냅샷 로깅 실패: {exc}")

@@ -19,10 +19,11 @@ class MmrMessageResendTest(unittest.IsolatedAsyncioTestCase):
         self.mgr = SimpleNamespace(
             is_team_assignment_started=False, teams={}, unverified_teams=set(),
             _last_success_time='12:00', is_maintenance=False,
-            mmr_message=self.message, mmr_message_id=1, _mmr_dirty=True,
+            mmr_message_id=1, _mmr_dirty=True,
             save_backup=mock.MagicMock(),
         )
         self.channel = mock.MagicMock()
+        self.channel.get_partial_message.return_value = self.message
         self.channel.send = mock.AsyncMock(return_value=SimpleNamespace(id=2))
 
     async def _render(self):
@@ -50,15 +51,18 @@ class MmrMessageResendTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(discord.DiscordServerError):
             await self._render()
 
-        self.mgr.mmr_message = None
-        self.channel.fetch_message = mock.AsyncMock(side_effect=error)
-        with self.assertRaises(discord.DiscordServerError):
-            await self._render()
-
         self.message.delete.assert_not_awaited()
         self.channel.send.assert_not_awaited()
         self.assertEqual(self.mgr.mmr_message_id, 1)
         self.assertTrue(self.mgr._mmr_dirty)
+
+    async def test_deleted_message_is_posted_again(self):
+        self.message.edit.side_effect = discord.NotFound(mock.MagicMock(status=404, reason='err'), 'x')
+        await self._render()
+
+        self.message.delete.assert_not_awaited()
+        self.assertEqual(self.mgr.mmr_message_id, 2)
+        self.mgr.save_backup.assert_called_once()
 
 
 class FakeAPI:

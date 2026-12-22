@@ -865,7 +865,6 @@ async def apply_roster_warnings(
 
 async def _update_mmr_message_for_individual_team(team_data_manager: "TeamDataManager") -> None:
     try:
-        # 재시작 직후에는 mmr_message가 비어 있어 스크림 채널로 찾음
         channel = team_data_manager.resolve_mmr_channel()
         if channel:
             await team_data_manager.update_mmr_message(channel)

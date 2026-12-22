@@ -16,7 +16,7 @@ def _kst(hour, minute=0, second=0):
 class TransitionDashboardFailureTest(unittest.IsolatedAsyncioTestCase):
     async def test_background_tasks_start_even_if_dashboard_fails(self):
         calls = MagicMock()
-        old_tdm = MagicMock(mmr_message=None, mmr_message_id=None, cancel_message_id=None, dashboard_message_id=55)
+        old_tdm = MagicMock(mmr_message_id=None, cancel_message_id=None, dashboard_message_id=55)
         new_tdm = MagicMock(teams={})
         new_tdm.initialize_new_scrim = AsyncMock()
         new_tdm.start_background_tasks = calls.start
@@ -39,8 +39,8 @@ class TransitionDashboardFailureTest(unittest.IsolatedAsyncioTestCase):
 
 
 class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
-    async def _transition(self, channel, cancel_message_id=777):
-        old_tdm = MagicMock(mmr_message=None, mmr_message_id=None, cancel_message_id=cancel_message_id)
+    async def _transition(self, channel, cancel_message_id=777, mmr_message_id=None):
+        old_tdm = MagicMock(mmr_message_id=mmr_message_id, cancel_message_id=cancel_message_id)
         new_tdm = MagicMock(teams={})
         new_tdm.initialize_new_scrim = AsyncMock()
         with patch.object(scrim_orchestrator, 'BotManager') as BM:
@@ -53,7 +53,7 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
     async def test_notice_sends_and_stores_message_id(self):
         channel = MagicMock()
         channel.send = AsyncMock(return_value=MagicMock(id=777))
-        tdm = MagicMock(scrim_month=10, scrim_day=6, scrim_channel_id=1, teams={}, cancel_message_id=None)
+        tdm = MagicMock(scrim_month=10, scrim_day=6, teams={}, cancel_message_id=None)
         tdm.client.get_channel.return_value = channel
         await scrim_orchestrator.ScrimOrchestrator(tdm)._send_cancellation_notice(tdm, 3)
         channel.send.assert_awaited_once()
@@ -71,7 +71,7 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
             order.append('reset')
             return new_tdm
 
-        old_tdm = MagicMock(mmr_message=None, mmr_message_id=None, cancel_message_id=777)
+        old_tdm = MagicMock(mmr_message_id=None, cancel_message_id=777)
         with patch.object(scrim_orchestrator, 'BotManager') as BM:
             manager = BM.get_instance.return_value
             manager.get_team_data_manager.return_value = old_tdm
@@ -101,6 +101,12 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
         channel = MagicMock()
         await self._transition(channel, cancel_message_id=None)
         channel.get_partial_message.assert_not_called()
+
+    async def test_mmr_message_is_deleted_too(self):
+        channel = MagicMock()
+        channel.get_partial_message.return_value.delete = AsyncMock()
+        await self._transition(channel, mmr_message_id=88)
+        self.assertEqual([call.args[0] for call in channel.get_partial_message.call_args_list], [88, 777])
 
 
 class DailyResetLoopTest(unittest.IsolatedAsyncioTestCase):

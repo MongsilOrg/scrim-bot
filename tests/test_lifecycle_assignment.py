@@ -15,7 +15,6 @@ from models.team_data_manager import TeamDataManager
 from utils.helpers import KST
 
 GROUP_CHANNELS = {'A': 111, 'B': 222}
-SCRIM_CHANNEL = 900
 
 
 def _kst(hour, minute=0):
@@ -82,7 +81,7 @@ class AssignmentHarness(unittest.IsolatedAsyncioTestCase):
         self.client = MagicMock()
         self.client.get_guild.side_effect = lambda gid: self.guild if gid == settings.GUILD_ID else None
         self.client.get_channel.side_effect = {
-            settings.ALERT_CHANNEL_ID: self.alert_channel, SCRIM_CHANNEL: self.scrim_channel,
+            settings.ALERT_CHANNEL_ID: self.alert_channel, settings.SCRIM_CHANNEL_ID: self.scrim_channel,
         }.get
 
         self.processor = MagicMock()
@@ -110,7 +109,6 @@ class AssignmentHarness(unittest.IsolatedAsyncioTestCase):
         mgr = TeamDataManager(self.client)
         mgr.BACKUP_FILE = self.backup_path
         mgr.scrim_day, mgr.scrim_month = 6, 10
-        mgr.scrim_channel_id = SCRIM_CHANNEL
         for i in range(team_count):
             name = f"팀{i:02d}"
             mgr.teams[name] = TeamData(name=name, players=[f"p{i}"], user_id=str(i), mmr=1000 + i)

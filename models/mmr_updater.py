@@ -87,16 +87,10 @@ class MmrUpdater:
             accent = discord.Color.from_str(TOURNAMENT_COLOR) if info['is_tournament'] else discord.Color.blue()
             mmr_view.add_item(Container(*children, accent_colour=accent))
 
-            if not mgr.mmr_message and mgr.mmr_message_id:
+            if mgr.mmr_message_id:
+                message = channel.get_partial_message(mgr.mmr_message_id)
                 try:
-                    mgr.mmr_message = await channel.fetch_message(mgr.mmr_message_id)
-                except discord.NotFound:
-                    mgr.mmr_message = None
-                    mgr.mmr_message_id = None
-
-            if mgr.mmr_message:
-                try:
-                    await mgr.mmr_message.edit(
+                    await message.edit(
                         view=mmr_view,
                         embed=None,
                         content=None,
@@ -105,19 +99,17 @@ class MmrUpdater:
                     mgr._mmr_dirty = False
                     return
                 except discord.NotFound:
-                    mgr.mmr_message = None
                     mgr.mmr_message_id = None
                 except discord.HTTPException as e:
                     if is_temporary(e):
                         raise
                     logger.warning(f"[MMR메시지] 편집 실패 - 재시도: {e}")
                     try:
-                        await mgr.mmr_message.delete()
+                        await message.delete()
                     except discord.NotFound:
                         pass
                     except Exception as e:
                         logger.warning(f"[MMR메시지] 기존 메시지 삭제 실패: {e}")
-                    mgr.mmr_message = None
                     mgr.mmr_message_id = None
 
             # 편집 시도가 버퍼를 끝까지 읽었으면 새 메시지 첨부가 빈 파일이 됨
@@ -126,7 +118,6 @@ class MmrUpdater:
                 view=mmr_view,
                 file=discord.File(img_io, filename='mmr_table.png')
             )
-            mgr.mmr_message = new_message
             mgr.mmr_message_id = new_message.id
             mgr._mmr_dirty = False
             mgr.save_backup()
@@ -212,8 +203,6 @@ class MmrUpdater:
                                 await self.update_mmr_message(channel, mmr_fail_count=fail)
                                 last_server_info = info
                                 last_render_at = time.monotonic()
-                except discord.NotFound:
-                    team_data_manager.mmr_message = None
                 except Exception as e:
                     logger.error(f"[MMR갱신] 업데이트 루프 실패: {e}", exc_info=True)
 
