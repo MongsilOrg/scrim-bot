@@ -456,7 +456,7 @@ def _record_roster_change(
         guild=client.get_guild(settings.GUILD_ID) if client else None,
         is_test=team_processor.is_test_account,
         source='roster_change', changed_team=team_name,
-    ))
+    ), keep=True)
 
 
 NO_ROSTER_WARNING_TARGET_TEXT = "로스터에서 빠진 선수 가운데 주의를 받을 선수가 없습니다."

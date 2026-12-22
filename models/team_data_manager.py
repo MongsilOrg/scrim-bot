@@ -72,6 +72,7 @@ class TeamDataManager:
         self.cancel_message_id: Optional[int] = None
         self.scrim_channel_id: Optional[int] = None
         self._pending_tasks: set = set()
+        self._kept_tasks: set = set()
         self.groups: Optional[List[List[Tuple[str, TeamData, float]]]] = None
         self.group_message_ids: Dict[str, int] = {}
         self.group_message_texts: Dict[str, str] = {}
@@ -242,14 +243,16 @@ class TeamDataManager:
         if not (self.mmr_update_task and not self.mmr_update_task.done()):
             self.mmr_update_task = asyncio.create_task(self.mmr_update_loop())
 
-    def spawn_task(self, coro) -> asyncio.Task:
+    def spawn_task(self, coro, *, keep: bool = False) -> asyncio.Task:
+        """keep이면 다음 스크림으로 넘어갈 때 취소하지 않음"""
         task = asyncio.create_task(coro)
-        self._pending_tasks.add(task)
+        (self._kept_tasks if keep else self._pending_tasks).add(task)
         task.add_done_callback(self._on_task_done)
         return task
 
     def _on_task_done(self, task: asyncio.Task) -> None:
         self._pending_tasks.discard(task)
+        self._kept_tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             logger.error("[팀데이터] 백그라운드 태스크 실패", exc_info=task.exception())
 
@@ -389,7 +392,7 @@ class TeamDataManager:
         """팀 신청, 수정, 취소를 Labs 운영 화면의 기록에 남김"""
         try:
             labs_logs.record(action_type, user, team_name, players=players, staff=staff, change=change, applicant_id=applicant_id)
-            self.spawn_task(labs_logs.flush())
+            self.spawn_task(labs_logs.flush(), keep=True)
         except Exception as e:
             logger.error(f"[팀데이터] 기록 저장 실패: {e}", exc_info=True)
 

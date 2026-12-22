@@ -309,7 +309,7 @@ class ScrimOrchestrator:
             groups, unmatched_teams, registered=len(team_data_manager.teams),
             guild=client.get_guild(settings.GUILD_ID) if client else None,
             is_test=team_processor.is_test_account,
-        ))
+        ), keep=True)
 
         await self._run_discord_stages()
 
@@ -404,7 +404,7 @@ class ScrimOrchestrator:
     def _start_labs_retry(self, first_wait: int = LABS_RETRY_SECONDS) -> None:
         if self._labs_retry and not self._labs_retry.done():
             return
-        self._labs_retry = self._manager.spawn_task(self._retry_labs(first_wait))
+        self._labs_retry = self._manager.spawn_task(self._retry_labs(first_wait), keep=True)
 
     async def _retry_labs(self, first_wait: int) -> None:
         mgr = self._manager

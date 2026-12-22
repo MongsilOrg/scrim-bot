@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from config.settings import settings
 from models import scrim_orchestrator
+from models.team_data_manager import TeamDataManager
 from utils.helpers import KST
 
 
@@ -181,6 +182,23 @@ class SetupScrimDashboardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.scrim._daily_reset_task)
         await asyncio.sleep(0)
         self.assertTrue(self.scrim._daily_reset_task.done())
+
+
+class KeptTaskTest(unittest.IsolatedAsyncioTestCase):
+    async def test_labs_retry_survives_reset(self):
+        mgr = TeamDataManager()
+        with patch.object(mgr, 'clear_backup'):
+            gate = asyncio.Event()
+            retry = mgr.spawn_task(gate.wait(), keep=True)
+            other = mgr.spawn_task(gate.wait())
+            await mgr.reset_team_data()
+            await asyncio.sleep(0)
+            self.assertTrue(other.cancelled())
+            self.assertFalse(retry.done())
+            gate.set()
+            await retry
+            await asyncio.sleep(0)
+        self.assertEqual(mgr._kept_tasks, set())
 
 
 if __name__ == '__main__':
