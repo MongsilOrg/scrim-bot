@@ -9,12 +9,14 @@ from commands.room_code import get_round_number
 from commands.schedule import setup_schedule_dashboard
 from commands.ticket_cleanup import setup_ticket_cleanup
 from commands.scrim import setup_scrim_dashboard
-from utils.layout_helpers import error_view, send_response
+from utils.layout_helpers import error_view, send_response, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
-from services import key_sheet, labs_api, labs_ops
+from services import alerts, key_sheet, labs_api, labs_ops
 from utils import operator_log
-from utils.helpers import get_current_kst_time, get_group_letter, is_admin, is_assignment_window, is_csv_filename
+from utils.helpers import (
+    damaged_files, get_current_kst_time, get_group_letter, is_admin, is_assignment_window, is_csv_filename,
+)
 
 if TYPE_CHECKING:
     from bot.client import ScrimBot
@@ -44,7 +46,14 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
                 f"[시작] 백업 복구 완료 - {len(team_data_manager.teams)}개 팀, "
                 f"스크림 날짜: {team_data_manager.scrim_month}/{team_data_manager.scrim_day}"
             )
-            await _resume_after_restore(client, team_data_manager)
+            try:
+                await _resume_after_restore(client, team_data_manager)
+            except Exception as e:
+                logger.error(f"[시작] 백업 복구 뒤 이어하기 실패: {e}", exc_info=True)
+                await alerts.send(client, warning_view(
+                    "재시작 뒤 조편성을 이어서 처리하지 못했습니다.\n"
+                    "스크림 채널 관리 버튼에서 조편성 상태를 확인해주세요.", title="재시작 확인 필요",
+                ))
         else:
             logger.error("[시작] 백업 복구 실패")
 
@@ -75,6 +84,14 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
         logger.info(f"[시작] 명령어 동기화 완료 - {len(synced)}개 명령어 등록됨")
     except Exception as e:
         logger.error(f"[시작] 명령어 동기화 실패: {e}", exc_info=True)
+
+    if damaged_files:
+        names = "\n".join(f"`{name}`" for name in damaged_files)
+        await alerts.send(client, warning_view(
+            f"저장 파일을 읽지 못해 빈 상태로 시작했습니다.\n{names}\n"
+            "신청 팀과 일정을 확인하고 봇 관리자에게 알려주세요.", title="저장 파일 손상",
+        ))
+        damaged_files.clear()
 
 
 async def _resume_after_restore(client: "ScrimBot", team_data_manager) -> None:

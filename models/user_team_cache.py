@@ -1,10 +1,8 @@
-import json
-import os
 from datetime import datetime
 from typing import Optional, Dict
 
 from config.logging_config import get_logger
-from utils.helpers import KST, save_json_atomic
+from utils.helpers import KST, load_json, save_json_atomic
 
 logger = get_logger('user_team_cache')
 
@@ -26,14 +24,7 @@ class UserTeamCache:
         self._initialized = True
 
     def _load(self) -> None:
-        if not os.path.exists(self._cache_path):
-            return
-        try:
-            with open(self._cache_path, "r", encoding="utf-8") as f:
-                self._data = json.load(f)
-        except (json.JSONDecodeError, OSError) as e:
-            logger.warning(f"[캐시] 캐시 파일 로드 실패, 초기화: {e}")
-            self._data = {}
+        self._data = load_json(self._cache_path, dict) or {}
 
     def _save(self) -> None:
         try:

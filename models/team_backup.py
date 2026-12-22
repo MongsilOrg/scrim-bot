@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from config.logging_config import get_logger
-from utils.helpers import get_current_kst_time, save_json_atomic
+from utils.helpers import quarantine_file, save_json_atomic
 from .team_data import TeamData
 
 if TYPE_CHECKING:
@@ -100,8 +100,8 @@ class TeamBackup:
                 return False
 
             meta = data['_meta']
-            teams_data = data.get('teams', {})
-
+            # 일부만 복구된 채 진행하지 않게 모두 읽은 뒤에 매니저에 반영
+            values = {}
             for section, fields in ((meta, _META_FIELDS), (data, _TOP_FIELDS)):
                 for key, attr, _, from_json, default in fields:
                     raw = section.get(key)
@@ -109,23 +109,23 @@ class TeamBackup:
                         value = default() if callable(default) else default
                     else:
                         value = from_json(raw) if from_json else raw
-                    setattr(mgr, attr, value)
+                    values[attr] = value
+            teams = {name: TeamData.from_dict(name, row) for name, row in data.get('teams', {}).items()}
+            saved_groups = data.get('groups')
+            groups = None if saved_groups is None else [
+                [(name, TeamData.from_dict(name, row), mmr) for name, row, mmr in group]
+                for group in saved_groups
+            ]
 
-            for name, team_dict in teams_data.items():
-                team = TeamData.from_dict(name, team_dict)
+            for attr, value in values.items():
+                setattr(mgr, attr, value)
+            mgr.groups = groups
+            for name, team in teams.items():
                 mgr.teams[name] = team
                 mgr._add_member_index(name, team)
-            saved_groups = data.get('groups')
-            if saved_groups is not None:
-                mgr.groups = []
-                for group in saved_groups:
-                    restored_group = []
-                    for team_name, team_dict, mmr in group:
-                        restored_group.append((team_name, TeamData.from_dict(team_name, team_dict), mmr))
-                    mgr.groups.append(restored_group)
 
             logger.info(
-                f"[팀데이터] 백업에서 {len(teams_data)}개 팀 복구 완료, "
+                f"[팀데이터] 백업에서 {len(teams)}개 팀 복구 완료, "
                 f"스크림 날짜: {mgr.scrim_month}/{mgr.scrim_day}"
             )
             return True
@@ -153,15 +153,8 @@ class TeamBackup:
             return False
 
     def _quarantine(self) -> None:
-        if not os.path.exists(self.backup_file):
-            return
-        stamp = get_current_kst_time().strftime('%Y%m%d-%H%M%S')
-        target = f"{self.backup_file}.corrupt-{stamp}"
-        try:
-            os.replace(self.backup_file, target)
-            logger.error(f"[팀데이터] 읽을 수 없는 백업을 보관 - {target}")
-        except OSError as e:
-            logger.error(f"[팀데이터] 읽을 수 없는 백업 보관 실패: {e}", exc_info=True)
+        if os.path.exists(self.backup_file):
+            quarantine_file(self.backup_file)
 
     def clear(self) -> None:
         try:

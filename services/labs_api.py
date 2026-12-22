@@ -1,7 +1,5 @@
 """Labs 점수 계산 대회 연동. LABS_SCRIM_TOKEN이 없으면 모두 건너뜀."""
 import asyncio
-import json
-import os
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
@@ -10,7 +8,7 @@ import discord
 
 from config.logging_config import get_logger
 from config.settings import settings
-from utils.helpers import get_current_kst_time
+from utils.helpers import get_current_kst_time, load_json, save_json_atomic
 from utils.layout_helpers import format_kr_date
 
 logger = get_logger('labs_api')
@@ -40,21 +38,11 @@ def enabled() -> bool:
 
 
 def load_state() -> dict:
-    try:
-        with open(settings.LABS_STATE_PATH, encoding='utf-8') as f:
-            state = json.load(f)
-        return state if isinstance(state, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return load_json(settings.LABS_STATE_PATH, dict) or {}
 
 
 def save_state(state: dict) -> None:
-    path = settings.LABS_STATE_PATH
-    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-    tmp = f"{path}.tmp"
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(state, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    save_json_atomic(settings.LABS_STATE_PATH, state)
 
 
 def linked_today(group_letter: str, today: Optional[date] = None) -> bool:

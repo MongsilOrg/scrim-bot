@@ -6,11 +6,15 @@ from zoneinfo import ZoneInfo
 
 import discord
 
+from config.logging_config import get_logger
 from config.settings import settings
 from utils.validators import member_name_keys, normalize_nickname_for_comparison
 
 if TYPE_CHECKING:
     from models.team_data import TeamData
+
+
+logger = get_logger('helpers')
 
 
 def is_admin(user: discord.Member) -> bool:
@@ -38,6 +42,39 @@ def save_json_atomic(path: str, data, indent: Optional[int] = None) -> None:
     with open(tmp_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=indent)
     os.replace(tmp_path, path)
+
+
+# 시작할 때 운영진에게 한 번에 알릴 손상 파일 이름
+damaged_files: List[str] = []
+
+
+def quarantine_file(path: str) -> None:
+    """읽지 못한 파일을 다음 저장이 덮어쓰지 않게 이름을 바꿔 보관"""
+    damaged_files.append(os.path.basename(path))
+    target = f"{path}.corrupt-{get_current_kst_time():%Y%m%d-%H%M%S}"
+    try:
+        os.replace(path, target)
+        logger.error(f"[저장] 읽을 수 없는 파일을 보관 - {target}")
+    except OSError as e:
+        logger.error(f"[저장] 읽을 수 없는 파일 보관 실패 - {path}: {e}")
+
+
+def load_json(path: str, kind: type):
+    """파일이 없으면 None. 깨졌거나 kind 형식이 아니면 보관하고 None"""
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        logger.error(f"[저장] 파일을 읽지 못함 - {path}: {e}")
+        return None
+    except ValueError:
+        data = None
+    if isinstance(data, kind):
+        return data
+    quarantine_file(path)
+    return None
 
 
 def build_member_lookup(guild: Optional[discord.Guild]) -> Dict[str, discord.Member]:

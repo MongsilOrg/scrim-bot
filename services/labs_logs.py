@@ -1,9 +1,8 @@
 """팀 신청, 수정, 취소와 조별 게임 ID 기록을 Labs 운영 화면에 남김. 보내지 못한 기록은 파일에 두었다가 동기화 주기마다 다시 보냄."""
 import asyncio
-import json
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Iterable, List, Optional
 
 import discord
@@ -11,11 +10,10 @@ import discord
 from config.logging_config import get_logger
 from config.settings import settings
 from services import labs_api
-from utils.helpers import save_json_atomic
+from utils.helpers import KST, load_json, save_json_atomic
 from utils.validators import member_name_keys, normalize_nickname_for_comparison
 
 logger = get_logger('labs_logs')
-KST = timezone(timedelta(hours=9))
 
 BATCH = 500
 # Labs가 오래 닫혀 있어도 파일이 끝없이 커지지 않게 오래된 기록부터 버림
@@ -30,12 +28,8 @@ _lock = asyncio.Lock()
 def _load() -> List[dict]:
     global _queue
     if _queue is None:
-        try:
-            with open(settings.LABS_LOGS_PATH, encoding='utf-8') as f:
-                data = json.load(f)
-            _queue = [r for r in data if isinstance(r, dict) and r.get('key')] if isinstance(data, list) else []
-        except (OSError, ValueError):
-            _queue = []
+        data = load_json(settings.LABS_LOGS_PATH, list) or []
+        _queue = [r for r in data if isinstance(r, dict) and r.get('key')]
     return _queue
 
 

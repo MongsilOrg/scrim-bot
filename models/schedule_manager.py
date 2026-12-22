@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from config.logging_config import get_logger
 from config.settings import settings
-from utils.helpers import KST, get_current_kst_time, save_json_atomic
+from utils.helpers import KST, get_current_kst_time, quarantine_file, save_json_atomic
 from utils.operator_log import scrim_day
 
 logger = get_logger('schedule_manager')
@@ -477,11 +477,7 @@ class ScheduleManager:
             return True
         except Exception as e:
             logger.error(f"[일정] 백업 복구 실패: {e}", exc_info=True)
+            # 일부만 읽은 값이 다음 저장에 섞이지 않게 처음 상태로 되돌림
+            self.__init__()
+            quarantine_file(BACKUP_PATH)
             return False
-
-    def clear_backup(self) -> None:
-        try:
-            if os.path.exists(BACKUP_PATH):
-                os.remove(BACKUP_PATH)
-        except Exception as e:
-            logger.error(f"[일정] 백업 삭제 실패: {e}", exc_info=True)

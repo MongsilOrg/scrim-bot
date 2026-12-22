@@ -1,12 +1,11 @@
 """
 권한 신청 버튼 메시지의 ID와 그날 받은 신청 기록
 """
-import json
 import os
 from typing import Dict, List, Optional, Sequence, Set
 
 from config.logging_config import get_logger
-from utils.helpers import get_current_kst_time, save_json_atomic
+from utils.helpers import get_current_kst_time, load_json, save_json_atomic
 
 logger = get_logger('role_requests')
 
@@ -25,16 +24,10 @@ def _load() -> dict:
     global _state
     if _state is None:
         _state = {'panel_id': None, 'requests': {}, 'roster_sanctioned': {}}
-        try:
-            with open(PATH, encoding='utf-8') as f:
-                saved = json.load(f)
-            _state['panel_id'] = saved.get('panel_id')
-            _state['requests'] = dict(saved.get('requests') or {})
-            _state['roster_sanctioned'] = dict(saved.get('roster_sanctioned') or {})
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, AttributeError) as e:
-            logger.error(f"[권한신청] 기록을 읽지 못함: {e}")
+        saved = load_json(PATH, dict) or {}
+        _state['panel_id'] = saved.get('panel_id')
+        _state['requests'] = dict(saved.get('requests') or {})
+        _state['roster_sanctioned'] = dict(saved.get('roster_sanctioned') or {})
     return _state
 
 
