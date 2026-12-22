@@ -440,16 +440,15 @@ class TeamDataManager:
             return False, "팀 취소 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 
     def find_user_team(self, user_id: str, member: Optional[discord.Member] = None) -> Optional[str]:
-        for team_name, team_data in self.teams.items():
-            if team_data.user_id == user_id:
+        own = next((name for name, team in self.teams.items() if team.user_id == user_id), None)
+        if member is None or (own and not self.is_reserve(own)):
+            return own
+        self.fill_accounts()
+        # 예비팀에서 온 대타는 두 팀에 있고, 나중에 저장한 팀이 지금 팀
+        for team_name, team_data in reversed(self.teams.items()):
+            if user_id in team_accounts.account_ids(team_data):
                 return team_name
-        if member is not None:
-            self.fill_accounts()
-            # 예비팀에서 온 대타는 두 팀에 있고, 나중에 저장한 팀이 지금 팀
-            for team_name, team_data in reversed(self.teams.items()):
-                if user_id in team_accounts.account_ids(team_data):
-                    return team_name
-        return None
+        return own
 
     def get_team_data(self, team_name: str) -> Optional[TeamData]:
         return self.teams.get(team_name)

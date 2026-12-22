@@ -220,6 +220,20 @@ class EditTest(AccountCase):
         self.assertTrue(ok, reason)
         self.assertEqual(self.manager.find_user_team('5', member=spare), '알파팀')
 
+    async def test_applicant_of_a_reserve_team_who_subs_in_belongs_to_the_other_team(self):
+        await self._apply()
+        spare = person(5, 's1')
+        self.guild.members.append(spare)
+        await self._apply('예비팀', players=('s1', 's2', 's3'), user_id=5)
+        self.manager.groups = [[('알파팀', self.manager.teams['알파팀'], 0.0)]]
+        self.assertEqual(self.manager.find_user_team('5', member=spare), '예비팀')
+
+        edited = TeamData(name='알파팀', players=['가', '나', 's1'], user_id='1')
+        ok, reason = await self.manager.replace_team('알파팀', edited, 0.0, enforce_rules=False)
+
+        self.assertTrue(ok, reason)
+        self.assertEqual(self.manager.find_user_team('5', member=spare), '알파팀')
+
     async def _submit_edit(self, user_id):
         team = self.manager.teams['알파팀']
         update = mock.AsyncMock()
