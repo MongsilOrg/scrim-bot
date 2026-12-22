@@ -1,7 +1,7 @@
 # scrim-bot
 
 이터널 리턴 스크림 대회를 운영하는 Discord 봇입니다.\
-팀 신청, 조 편성, 방 코드 공지, 결과 집계, 패널티 관리를 자동으로 처리합니다.
+팀 신청, 조 편성, 방 코드 공지, 패널티 관리를 자동으로 처리합니다.
 
 ## 기능
 
@@ -53,7 +53,6 @@ python main.py
 | TEST_ACCOUNT_CONTACT_ID | 선택 | 테스트 계정 문의 안내에 표시할 사용자 ID |
 | GROUP_CATEGORY_PATTERN | 선택 | 조별 음성채널 카테고리 이름 패턴.<br>`{letter}` 자리에 조 문자가 들어감 |
 | ANNOUNCEMENT_MESSAGE | 선택 | 대시보드에 표시할 공지 문구 |
-| EMBED_FOOTER_TEXT | 선택 | 메시지 푸터 텍스트 |
 | LOG_LEVEL | 선택 | 로그 레벨.<br>기본값 INFO |
 | LOG_FILE | 선택 | 로그 파일 경로.<br>기본값 scrimbot.log |
 | TEAM_BACKUP_PATH | 선택 | 팀 데이터 백업 파일 경로.<br>기본값 `data/teams_backup.json` |

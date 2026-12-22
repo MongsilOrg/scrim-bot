@@ -74,7 +74,6 @@ class Settings:
     GROUP_CATEGORY_PATTERN: str = os.getenv('GROUP_CATEGORY_PATTERN', 'Group {letter}')
 
     TEAMS_PER_GROUP: int = 8
-    EMBED_FOOTER_TEXT: str = os.getenv('EMBED_FOOTER_TEXT', 'ER Scrim | Powered by Mongsil')
     AUTO_ASSIGNMENT_CHECK_INTERVAL: int = 30
 
     TEAM_REGISTRATION_DEADLINE_HOUR: int = 17

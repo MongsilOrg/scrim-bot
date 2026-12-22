@@ -573,7 +573,6 @@ class PickFlowTest(unittest.IsolatedAsyncioTestCase):
         text = _text(view)
         self.assertIn("**미선택** ", text)
         self.assertNotIn("**진행**", text)
-        self.assertNotIn(settings.EMBED_FOOTER_TEXT, text)
         self.assertFalse([item for item in view.walk_children() if isinstance(item, discord.ui.Separator)])
         labels = [item.item.label for item in view.walk_children() if isinstance(item, operator_pick.PickButton)]
         self.assertEqual(labels, ["A조", "B조", "오늘 불참"])
