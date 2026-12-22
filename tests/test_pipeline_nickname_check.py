@@ -84,6 +84,30 @@ class ComposeMemberCheckErrorTest(unittest.TestCase):
         self.assertEqual(message.count("my test"), 1)
 
 
+class FailureAfterSaveTest(unittest.IsolatedAsyncioTestCase):
+    async def _error_text(self, *, saved):
+        import discord
+
+        from commands import team_pipeline
+
+        for exc in (RuntimeError(), discord.HTTPException(mock.Mock(status=500), '')):
+            with mock.patch.object(team_pipeline, 'send_error_message', mock.AsyncMock()) as send:
+                await team_pipeline._handle_pipeline_exception(
+                    mock.Mock(), exc, tag='팀등록', action='팀 신청', team_name='알파팀',
+                    generic_message='잠시 후 다시 시도', generic_log='', saved=saved,
+                )
+            yield send.await_args.args[1]
+
+    async def test_saved_team_is_not_told_to_retry(self):
+        async for text in self._error_text(saved=True):
+            self.assertIn('저장했지만', text)
+            self.assertNotIn('다시 시도', text)
+
+    async def test_unsaved_team_is_told_to_retry(self):
+        async for text in self._error_text(saved=False):
+            self.assertIn('다시 시도', text)
+
+
 class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         from commands import team_pipeline

@@ -13,8 +13,9 @@ from config.settings import settings
 from models import role_requests
 from models.team_data import TeamData
 from models.user_team_cache import UserTeamCache
+from services import alerts
 from utils.helpers import build_member_lookup, get_current_kst_time, get_group_role_mention
-from utils.layout_helpers import info_view, inline_code, send_error_message, update_temp_message
+from utils.layout_helpers import info_view, inline_code, send_error_message, update_temp_message, warning_view
 from utils.validators import (
     build_team_mmr_line,
     build_test_account_notice,
@@ -51,8 +52,16 @@ async def _handle_pipeline_exception(
     team_name: str,
     generic_message: str,
     generic_log: str,
+    saved: bool,
 ) -> None:
-    if isinstance(exc, discord.NotFound):
+    if saved:
+        # 신청이나 로스터가 이미 바뀐 뒤라 다시 시도하면 중복 신청이나 이중 제재로 이어짐
+        logger.error(f"[{tag}] 저장 뒤 처리 실패 - 팀명: {team_name}: {exc}", exc_info=exc)
+        await send_error_message(interaction, (
+            f"**{team_name}** 팀은 저장했지만 이후 처리에서 오류가 발생했습니다.\n"
+            "채널에 표시된 내용이 맞는지 확인해 주시기 바랍니다."
+        ))
+    elif isinstance(exc, discord.NotFound):
         logger.warning(f"[{tag}] interaction 만료 - 팀명: {team_name}")
     elif isinstance(exc, discord.HTTPException):
         logger.error(f"[{tag}] Discord API 오류: {exc.status} {exc.text}", exc_info=exc)
@@ -301,6 +310,7 @@ async def process_team_registration(
             tag="팀등록", action="팀 신청", team_name=team_name,
             generic_message="팀 신청 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.",
             generic_log="팀 등록 실패",
+            saved=registered,
         )
     finally:
         if registered:
@@ -436,6 +446,7 @@ async def process_team_edit(
             tag="팀수정", action="팀 수정", team_name=new_team_name,
             generic_message="팀 수정 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.",
             generic_log="팀 정보 수정 실패",
+            saved=replaced,
         )
     finally:
         # 관리자 로스터 변경은 팀 정보에서 다시 채우므로 보관하지 않음
@@ -782,6 +793,10 @@ async def update_group_announcement(group_letter: str) -> None:
 
     except Exception as e:
         logger.error(f"[팀수정] 조별 공지 업데이트 실패: {e}", exc_info=True)
+        await alerts.send(BotManager.get_instance().get_client(), warning_view(
+            f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
+            title="조별 공지",
+        ))
 
 
 async def apply_roster_warnings(

@@ -561,26 +561,21 @@ class TeamDataManager:
         return True, ""
 
     def check_duplicate_with_bot_teams(self, team_name: str, team_members: List[str], exclude_team: str = None) -> Tuple[bool, str]:
-        try:
-            normalized_new_team_name = normalize_team_name(team_name)
-            normalized_exclude = normalize_team_name(exclude_team) if exclude_team else None
-            for existing_team_name in self.teams:
-                existing_key = normalize_team_name(existing_team_name)
-                if exclude_team and existing_key == normalized_exclude:
-                    continue
-                if existing_key == normalized_new_team_name:
-                    return False, f"이미 신청된 팀명입니다: **{team_name}**\n다른 팀명을 입력해주세요."
+        normalized_new_team_name = normalize_team_name(team_name)
+        normalized_exclude = normalize_team_name(exclude_team) if exclude_team else None
+        for existing_team_name in self.teams:
+            existing_key = normalize_team_name(existing_team_name)
+            if exclude_team and existing_key == normalized_exclude:
+                continue
+            if existing_key == normalized_new_team_name:
+                return False, f"이미 신청된 팀명입니다: **{team_name}**\n다른 팀명을 입력해주세요."
 
-            conflicts = self.find_member_conflicts(team_members, exclude_team=exclude_team)
-            if conflicts:
-                detail_str = "\n".join(f"**{member}**: {other}" for member, other in conflicts)
-                return False, f"다른 팀에 이미 신청된 닉네임이 있습니다.\n{detail_str}\n위 닉네임을 빼거나 기존 팀에서 제외한 뒤 다시 입력해주세요."
+        conflicts = self.find_member_conflicts(team_members, exclude_team=exclude_team)
+        if conflicts:
+            detail_str = "\n".join(f"**{member}**: {other}" for member, other in conflicts)
+            return False, f"다른 팀에 이미 신청된 닉네임이 있습니다.\n{detail_str}\n위 닉네임을 빼거나 기존 팀에서 제외한 뒤 다시 입력해주세요."
 
-            return True, ""
-
-        except Exception as e:
-            logger.error(f"[팀데이터] 봇 팀 중복 검사 실패: {e}", exc_info=True)
-            return True, ""
+        return True, ""
 
     def find_member_conflicts(self, team_members: List[str], exclude_team: Optional[str] = None) -> List[Tuple[str, str]]:
         """반환: 다른 팀에 이미 있는 닉네임과 그 팀명."""
