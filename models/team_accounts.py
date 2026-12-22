@@ -80,10 +80,13 @@ def fill(guild: Optional[discord.Guild], teams: Iterable[TeamData], applicant_id
     matches = []
     for key, members in same_name.items():
         # 신청자 본인의 이름이면 신청자, 아니면 표시 이름과 사용자명보다 서버 별명이 같은 계정이 우선.
-        # 신청자의 별명이 명단에 따로 있으면 전역 이름이 같은 다른 팀원의 이름까지 신청자로 보지 않음
+        # 별명이 명단에 따로 있는 계정은 전역 이름이 같아도 다른 팀원의 이름으로 보지 않음
         nicks = [m for m in members if normalize_nickname_for_comparison(m.display_name) == key]
-        own = [m for m in members if str(m.id) == applicant_id and (m in nicks or normalize_nickname_for_comparison(m.display_name) not in listed)]
-        accepted = [str(m.id) for m in own or nicks or members]
+        candidates = nicks + [m for m in members if normalize_nickname_for_comparison(m.display_name) not in listed]
+        if not candidates:
+            continue
+        own = [m for m in candidates if str(m.id) == applicant_id]
+        accepted = [str(m.id) for m in own or nicks or candidates]
         for team, name in missing[key]:
             team.accounts[key] = accepted
             matches.append(Match(team.name, name, accepted, [str(m.id) for m in members]))

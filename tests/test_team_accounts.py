@@ -175,6 +175,17 @@ class SameNameTest(AccountCase):
         self.assertEqual(team.accounts['나'], ['2'])
         self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
 
+    async def test_name_of_an_absent_player_is_not_given_to_another_player(self):
+        self.applicant.global_name = '나'
+        self.guild.members.remove(self.mate)
+
+        team = await self._apply()
+        self.assertNotIn('나', team.accounts)
+
+        self.guild.members.append(self.mate)
+        self.manager.fill_accounts()
+        self.assertEqual(team.accounts['나'], ['2'])
+
     async def test_restricted_account_with_the_same_name_is_reported_without_a_refusal(self):
         self.guild.members.append(person(9, '나'))
         self.warnings.is_restricted.side_effect = (
