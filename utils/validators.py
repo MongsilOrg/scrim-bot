@@ -143,53 +143,18 @@ def validate_members_in_guild(
         return True, []
 
 
-async def validate_members_api(
-    members: list[str],
-    *,
-    maintenance_hint: bool,
-) -> tuple[bool, list[str], bool]:
-    """반환: 통과 여부, 확인 안 된 닉네임, 점검 여부."""
-    try:
-        async with BSERAPIClient() as api:
-            results = await asyncio.gather(
-                *[api.get_user_uid(m) for m in members],
-                return_exceptions=True,
-            )
-            invalid_members = [
-                member
-                for member, result in zip(members, results)
-                if isinstance(result, Exception) or not result
-            ]
+async def validate_members_api(members: list[str], *, maintenance_hint: bool) -> tuple[list[str], bool]:
+    """반환: 확인 안 된 닉네임, 점검 여부. 점검 중이면 닉네임 목록은 빈 값."""
+    async with BSERAPIClient() as api:
+        results = await asyncio.gather(*[api.get_user_uid(m) for m in members], return_exceptions=True)
+        invalid_members = [m for m, uid in zip(members, results) if isinstance(uid, Exception) or not uid]
 
-            # 점검 중 404는 닉네임 캐시 밖 멤버에게만 발생
-            if invalid_members and maintenance_hint:
-                return True, [], True
-
-            if invalid_members and len(invalid_members) >= len(members) / 2:
-                try:
-                    is_maintenance = await api.check_server_maintenance()
-                except Exception:
-                    is_maintenance = True
-                if is_maintenance:
-                    return True, [], True
-
-            if invalid_members:
-                return False, invalid_members, False
-            return True, [], False
-
-    except Exception as e:
-        logger.error(f"[유효성검사] API 닉네임 검증 실패: {e}", exc_info=True)
-        if maintenance_hint:
-            return True, [], True
-        try:
-            async with BSERAPIClient() as check:
-                is_maintenance = await check.check_server_maintenance()
-        except Exception:
-            is_maintenance = True
-        if is_maintenance:
-            return True, [], True
-        # 빈 목록은 API 불통 신호, compose_member_check_error가 응답 없음으로 처리
-        return False, [], False
+        # 점검 중 404는 닉네임 캐시 밖 멤버에게만 발생
+        if invalid_members and maintenance_hint:
+            return [], True
+        if invalid_members and len(invalid_members) >= len(members) / 2 and await api.check_server_maintenance():
+            return [], True
+        return invalid_members, False
 
 
 def split_test_nicknames(nicknames: List[str]) -> Tuple[List[str], List[str]]:
@@ -216,7 +181,6 @@ def build_test_account_notice(nicknames: List[str]) -> str:
 MEMBER_NAME_RULE = "입력한 닉네임은 서버 별명, 게임 닉네임과 모두 같아야 합니다."
 GUILD_NICKNAME_ERROR = "서버 별명과 다른 닉네임: **{names}**"
 GAME_NICKNAME_ERROR = "게임에서 찾지 못한 닉네임: **{names}**"
-API_UNAVAILABLE_NOTICE = "게임 서버가 응답하지 않아 게임 닉네임을 확인하지 못했습니다.\n잠시 후 다시 시도해주세요."
 
 
 def build_team_mmr_line(team_mmr: float, players: List[str], is_test_account) -> str:
@@ -230,12 +194,7 @@ def build_team_mmr_line(team_mmr: float, players: List[str], is_test_account) ->
     return "팀 평균 MMR: 확인 중\n잠시 후 팀 MMR 표에 반영됩니다."
 
 
-def compose_member_check_error(
-    guild_missing: List[str],
-    game_missing: List[str],
-    *,
-    game_unavailable: bool = False,
-) -> str:
+def compose_member_check_error(guild_missing: List[str], game_missing: List[str]) -> str:
     guild_normal, guild_test = split_test_nicknames(guild_missing)
     game_normal, game_test = split_test_nicknames(game_missing)
     lines = []
@@ -246,8 +205,6 @@ def compose_member_check_error(
     parts = []
     if lines:
         parts.append('\n'.join(lines) + f"\n{MEMBER_NAME_RULE}")
-    if game_unavailable:
-        parts.append(API_UNAVAILABLE_NOTICE)
     test_names = list(dict.fromkeys(guild_test + game_test))
     if test_names:
         parts.append(build_test_account_notice(test_names))

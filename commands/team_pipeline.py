@@ -142,19 +142,16 @@ async def _validate_team_rules(
     if guild:
         _, guild_missing = validate_members_in_guild(guild, real_members)
 
-    is_game_valid, game_missing, is_maintenance = await validate_members_api(
+    game_missing, is_maintenance = await validate_members_api(
         real_members, maintenance_hint=team_data_manager.is_maintenance
     )
-    game_unavailable = not is_game_valid and not is_maintenance and not game_missing
-    if is_game_valid or is_maintenance:
-        game_missing = []
 
-    if guild_missing or game_missing or game_unavailable:
+    if guild_missing or game_missing:
         logger.info(
             f"[{fail_tag}] {team_name} | 단계: 닉네임확인 | 서버: [{', '.join(guild_missing)}] | "
-            f"게임: [{', '.join(game_missing) or ('(응답 없음)' if game_unavailable else '')}]"
+            f"게임: [{', '.join(game_missing)}]"
         )
-        msg = compose_member_check_error(guild_missing, game_missing, game_unavailable=game_unavailable)
+        msg = compose_member_check_error(guild_missing, game_missing)
         await update_temp_message(temp_message, msg, discord.Color.red())
         return False, False
 

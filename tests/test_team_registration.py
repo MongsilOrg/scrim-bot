@@ -195,15 +195,21 @@ class MaintenanceNicknameCheckTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_cached_majority_during_maintenance_passes(self):
         result = await self._check({'a', 'b', 'c'}, ['a', 'b', 'c', 'new'], hint=True)
-        self.assertEqual(result, (True, [], True))
+        self.assertEqual(result, ([], True))
 
     async def test_partial_failure_without_maintenance_rejects(self):
         result = await self._check({'a', 'b', 'c'}, ['a', 'b', 'c', 'typo'], hint=False)
-        self.assertEqual(result, (False, ['typo'], False))
+        self.assertEqual(result, (['typo'], False))
+
+    async def test_majority_failure_checks_maintenance(self):
+        for maintenance, expected in ((True, ([], True)), (False, (['b', 'c'], False))):
+            with self.subTest(maintenance=maintenance):
+                result = await self._check({'a'}, ['a', 'b', 'c'], hint=False, season_maintenance=maintenance)
+                self.assertEqual(result, expected)
 
     async def test_all_valid_during_maintenance_is_not_unverified(self):
         result = await self._check({'a', 'b', 'c'}, ['a', 'b', 'c'], hint=True)
-        self.assertEqual(result, (True, [], False))
+        self.assertEqual(result, ([], False))
 
 
 if __name__ == '__main__':

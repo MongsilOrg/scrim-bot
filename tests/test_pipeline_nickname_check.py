@@ -47,7 +47,7 @@ class CombinedNicknameCheckTest(unittest.IsolatedAsyncioTestCase):
         return result, message, api
 
     async def test_guild_and_game_failures_in_one_card(self):
-        result, message, api = await self._run(guild_missing=["가"], api_result=(False, ["나"], False))
+        result, message, api = await self._run(guild_missing=["가"], api_result=(["나"], False))
 
         self.assertEqual(result, (False, False))
         api.assert_awaited_once()
@@ -56,24 +56,17 @@ class CombinedNicknameCheckTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("서버 별명, 게임 닉네임과 모두 같아야", message)
 
     async def test_guild_failure_still_fails_during_maintenance(self):
-        result, message, _ = await self._run(guild_missing=["가"], api_result=(True, [], True))
+        result, message, _ = await self._run(guild_missing=["가"], api_result=([], True))
 
         self.assertEqual(result, (False, False))
         self.assertIn("**가**", message)
         self.assertNotIn("게임에서", message)
 
     async def test_maintenance_passes_when_guild_ok(self):
-        result, message, _ = await self._run(guild_missing=[], api_result=(True, [], True))
+        result, message, _ = await self._run(guild_missing=[], api_result=([], True))
 
         self.assertEqual(result, (True, True))
         self.assertEqual(message, "")
-
-    async def test_game_server_unavailable_notice(self):
-        result, message, _ = await self._run(guild_missing=["가"], api_result=(False, [], False))
-
-        self.assertEqual(result, (False, False))
-        self.assertIn("**가**", message)
-        self.assertIn("게임 서버가 응답하지 않아", message)
 
 
 class ComposeMemberCheckErrorTest(unittest.TestCase):
