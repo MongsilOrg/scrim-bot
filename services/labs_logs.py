@@ -113,7 +113,7 @@ def _push(entry: dict) -> None:
 
 
 def pending(prefix: str) -> bool:
-    """key가 prefix로 시작하는 기록이 아직 대기열에 있는지"""
+    """key가 prefix로 시작하는 기록이 Labs에 닿지 않고 남았는지"""
     return any(r['key'].startswith(prefix) for r in _load())
 
 
@@ -124,15 +124,20 @@ async def flush() -> bool:
     async with _lock:
         queue = _load()
         size = BATCH
-        while queue:
-            batch = queue[:size]
+        while batch := [r for r in queue if not r.get('rejected')][:size]:
             data = await labs_api.request('POST', '/api/bot/scrim-logs', {'logs': batch}, accept=(200, 400))
             if data and data.get('status') == 'invalid':
                 # Labs는 기록 하나만 틀려도 묶음 전체를 거절하므로 반씩 줄여 틀린 기록만 뺌
                 if len(batch) > 1:
                     size = len(batch) // 2
                     continue
-                logger.error(f"[기록] Labs가 거절한 기록을 대기열에서 뺌: {json.dumps(batch[0], ensure_ascii=False)}")
+                logger.error(f"[기록] Labs가 거절한 기록은 다시 보내지 않음: {json.dumps(batch[0], ensure_ascii=False)}")
+                size = BATCH
+                if batch[0]['key'].startswith('g:'):
+                    # pending이 이 기록을 찾아야 게임 ID가 남은 전날 대회를 지우지 않음
+                    batch[0]['rejected'] = True
+                    _save()
+                    continue
                 data = {'status': 'ok'}
             if not data or data.get('status') != 'ok':
                 logger.warning(f"[기록] Labs에 보내지 못해 다음 주기에 다시 보냄 - 남은 기록 {len(queue)}건")

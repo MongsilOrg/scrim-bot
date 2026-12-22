@@ -74,6 +74,26 @@ class LabsLogsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"team": "다"', logs.output[0])
         self.assertEqual(self.saved(), [])
 
+    async def test_rejected_game_ids_stay_pending(self):
+        async def request(method, path, body, *, accept):
+            return {'status': 'invalid' if any(r['key'].startswith('g:') for r in body['logs']) else 'ok'}
+        self.request.side_effect = request
+        labs_logs.record_games('K3PQ8M', '2025-11-24', 'A', [{'roundNo': 1, 'gameId': 11}])
+        for _ in range(4):
+            labs_logs.record('신청', USER, '팀A')
+
+        with self.assertLogs(labs_logs.logger, 'ERROR'):
+            self.assertTrue(await labs_logs.flush())
+        # 틀린 기록을 찾은 뒤에는 남은 기록을 한 번에 보냄
+        self.assertEqual(len(self.request.await_args.args[2]['logs']), 4)
+        self.assertEqual([r['key'] for r in self.saved()], ['g:K3PQ8M:A'])
+
+        labs_logs._queue = None
+        self.request.reset_mock()
+        self.assertTrue(await labs_logs.flush())
+        self.request.assert_not_awaited()
+        self.assertTrue(labs_logs.pending('g:K3PQ8M:'))
+
     async def test_overflow_keeps_game_ids(self):
         with patch.object(labs_logs, 'QUEUE_MAX', 2):
             labs_logs.record_games('K3PQ8M', '2025-11-24', 'A', [{'roundNo': 1, 'gameId': 11}])
