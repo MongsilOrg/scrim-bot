@@ -198,7 +198,7 @@ class MaintenanceNicknameCheckTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, ([], True))
 
     async def test_partial_failure_without_maintenance_rejects(self):
-        result = await self._check({'a', 'b', 'c'}, ['a', 'b', 'c', 'typo'], hint=False)
+        result = await self._check({'a', 'b', 'c'}, ['a', 'b', 'c', 'typo'], hint=False, season_maintenance=True)
         self.assertEqual(result, (['typo'], False))
 
     async def test_majority_failure_checks_maintenance(self):

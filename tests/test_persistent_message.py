@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import discord
@@ -47,6 +47,31 @@ class UpsertPersistentMessageTest(unittest.IsolatedAsyncioTestCase):
     async def test_first_post(self):
         self.assertEqual(await self._upsert(None), 9)
         self.channel.get_partial_message.assert_not_called()
+
+
+class TempMessageTest(unittest.IsolatedAsyncioTestCase):
+    async def test_result_replaces_waiting_message(self):
+        message = MagicMock(edit=AsyncMock())
+        await layout_helpers.update_temp_message(message, '실패', discord.Color.red())
+        sent = message.edit.await_args.kwargs
+        self.assertEqual(sent['view'].children[0].accent_colour, discord.Color.red())
+        self.assertIsNone(sent['content'])
+
+        message.edit.side_effect = _error(500)
+        await layout_helpers.update_temp_message(message, '실패', discord.Color.red())
+
+
+class CooldownTest(unittest.IsolatedAsyncioTestCase):
+    async def test_second_click_within_a_second_is_refused(self):
+        interaction = MagicMock()
+        interaction.user.id = 7
+        with patch.dict(layout_helpers._button_cooldowns, clear=True), \
+                patch.object(layout_helpers, 'send_response', new=AsyncMock()) as send, \
+                patch.object(layout_helpers.time, 'monotonic') as clock:
+            for at, refused in ((100.0, False), (100.9, True), (101.0, False)):
+                clock.return_value = at
+                self.assertEqual(await layout_helpers.check_cooldown(interaction), refused)
+        send.assert_awaited_once()
 
 
 class FallbackResponseTest(unittest.IsolatedAsyncioTestCase):

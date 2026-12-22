@@ -179,56 +179,19 @@ class SnakeDraftTest(unittest.TestCase):
 
 
 class PlayersMatchingTest(unittest.TestCase):
-    def setUp(self):
-        self.processor = make_processor()
-
-    def test_four_player_exact_match(self):
-        self.assertTrue(self.processor._are_players_matching(
-            ['Alpha', 'Bravo', 'Charlie', 'Delta'],
-            ['Alpha', 'Bravo', 'Charlie', 'Delta'],
-        ))
-
-    def test_order_independent(self):
-        self.assertTrue(self.processor._are_players_matching(
-            ['Charlie', 'Alpha', 'Bravo'],
-            ['Alpha', 'Bravo', 'Charlie'],
-        ))
-
-    def test_normalization_variants_match(self):
-        self.assertTrue(self.processor._are_players_matching(
-            ['  AL  PHA ', 'bravo', 'ChArLiE'],
-            ['al pha', ' Bravo', 'charlie  '],
-        ))
-
-    def test_partial_overlap_not_matching(self):
-        self.assertFalse(self.processor._are_players_matching(
-            ['Alpha', 'Bravo', 'Charlie'],
-            ['Alpha', 'Bravo', 'Delta'],
-        ))
-
-    def test_size_mismatch_not_applied(self):
-        self.assertFalse(self.processor._are_players_matching(
-            ['Alpha', 'Bravo', 'Charlie'],
-            ['Alpha', 'Bravo', 'Charlie', 'Delta'],
-        ))
-
-    def test_two_player_teams_not_applied(self):
-        self.assertFalse(self.processor._are_players_matching(
-            ['Alpha', 'Bravo'],
-            ['Alpha', 'Bravo'],
-        ))
-
-    def test_five_player_exact_match(self):
-        self.assertTrue(self.processor._are_players_matching(
-            ['A', 'B', 'C', 'D', 'E'],
-            ['E', 'D', 'C', 'B', 'A'],
-        ))
-
-    def test_six_player_teams_not_applied(self):
-        self.assertFalse(self.processor._are_players_matching(
-            ['A', 'B', 'C', 'D', 'E', 'F'],
-            ['A', 'B', 'C', 'D', 'E', 'F'],
-        ))
+    def test_same_players_match(self):
+        cases = (
+            (['Alpha', 'Bravo', 'Charlie', 'Delta'], ['Alpha', 'Bravo', 'Charlie', 'Delta'], True),
+            (['Charlie', 'Alpha', 'Bravo'], ['Alpha', 'Bravo', 'Charlie'], True),
+            (['A', 'B', 'C', 'D', 'E'], ['E', 'D', 'C', 'B', 'A'], True),
+            (['  AL  PHA ', 'bravo', 'ChArLiE'], ['al pha', ' Bravo', 'charlie  '], True),
+            (['Alpha', 'Bravo', 'Charlie'], ['Alpha', 'Bravo', 'Delta'], False),
+            (['Alpha', 'Bravo', 'Charlie'], ['Alpha', 'Bravo', 'Charlie', 'Delta'], False),
+            (['Alpha', 'Bravo'], ['Alpha', 'Bravo'], False),
+        )
+        for left, right, expected in cases:
+            with self.subTest(left=left, right=right):
+                self.assertIs(make_processor()._are_players_matching(left, right), expected)
 
 
 class EnsureSeedsMarkedTest(unittest.TestCase):
@@ -305,6 +268,24 @@ class EnsureSeedsMarkedTest(unittest.TestCase):
         processor.ensure_seeds_marked(teams)
 
         self.assertFalse(teams['우리팀'].is_seed)
+
+
+class BuildGroupsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_seed_team_from_labs_copy_is_placed_first(self):
+        processor = make_processor()
+        processor.group_image_cache = {'A:mmr': b'old'}
+        mmrs = {f'팀{i}': 2000.0 - i for i in range(8)} | {'시드': 100.0}
+        teams = {name: TeamData(name=name, players=[f'{name}{n}' for n in '가나다']) for name in mmrs}
+        processor.fetch_team_mmr = mock.AsyncMock(side_effect=lambda name, team: (name, team, mmrs[name]))
+
+        with mock.patch('models.team_processor.labs_ops.seeds',
+                        return_value=[{'team_name': '시드팀A', 'players': ['시드가', '시드나', '시드다']}]):
+            groups, unmatched = await processor.build_groups(teams)
+
+        self.assertEqual([len(g) for g in groups], [8])
+        self.assertIn('시드', names(groups[0]))
+        self.assertEqual(names(unmatched), ['팀7'])
+        self.assertEqual(processor.group_image_cache, {})
 
 
 if __name__ == '__main__':

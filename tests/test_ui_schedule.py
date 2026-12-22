@@ -168,6 +168,26 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
         text = upsert.await_args.args[2].children[0].children[0].content
         self.assertIn("화 C조 Alice", text)
         self.assertIn("금 자율 진행", text)
+        mgr.save_backup.assert_not_called()
+
+    async def test_replaced_message_is_saved_and_reminders_wait_for_members(self):
+        mgr = _manager()
+        mgr.save_backup = MagicMock()
+        mgr.status_message_id = 9
+        channel = object()
+        guild = SimpleNamespace(get_channel=lambda cid: channel)
+        with patch.object(schedule_views, "schedule_members", return_value=[]), \
+                patch.object(schedule_views, "_rest_days", new=AsyncMock(return_value=set())), \
+                patch.object(schedule_views, "delete_old_reminders", new=AsyncMock()) as delete, \
+                patch.object(schedule_views, "upsert_persistent_message", new=AsyncMock(return_value=10)) as upsert:
+            await schedule_views.refresh_dashboard(guild, schedule_mgr=mgr)
+            self.assertEqual(mgr.status_message_id, 10)
+            mgr.save_backup.assert_called_once()
+            delete.assert_not_awaited()
+
+            channel = None
+            await schedule_views.refresh_dashboard(guild, schedule_mgr=mgr)
+        upsert.assert_awaited_once()
 
 
 if __name__ == "__main__":

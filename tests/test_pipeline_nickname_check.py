@@ -131,6 +131,7 @@ class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
     async def _register(self, pipeline):
         interaction = mock.Mock()
         interaction.user.id = 7
+        interaction.user.name = interaction.user.global_name = interaction.user.display_name = "마"
         team = TeamData(name="알파팀", players=["가", "나", "다"], staff=["라"])
         await pipeline.process_team_registration(interaction, team, mock.Mock())
 
@@ -149,6 +150,16 @@ class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
         await self._register(pipeline)
 
         self.assertIsNone(pipeline.recall_failed_input("7"))
+        user_id, saved = pipeline.user_team_cache.save.call_args.args
+        self.assertEqual((user_id, saved.name), ("7", "알파팀"))
+
+    async def test_only_members_can_register_their_team(self):
+        pipeline = self._patch_pipeline(passes=True)
+        pipeline.BotManager.get_instance.return_value.get_team_processor.return_value.is_test_account.return_value = False
+        await self._register(pipeline)
+
+        self.assertIn("본인이 속한 팀만", pipeline.update_temp_message.await_args.args[1])
+        pipeline._validate_team_rules.assert_not_awaited()
 
     async def test_draft_expires(self):
         from commands import team_pipeline
@@ -204,26 +215,29 @@ class ModalGuidanceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_registration_input_prefers_failed_draft(self):
         from commands import team_pipeline
+        from commands.ui import views
         from commands.ui.views import TeamInputView
         from tests.test_pipeline_cancel import FakeInteraction
 
         team_pipeline._failed_inputs.clear()
-        team_pipeline.remember_failed_input("7", TeamData(name="실패팀", players=["가", "나"]))
         mgr = mock.Mock()
         mgr.check_team_time_rules.return_value = (True, "")
         mgr.find_user_team.return_value = None
         bot = mock.Mock()
         bot.get_team_data_manager.return_value = mgr
+        previous = {"team_name": "지난팀", "players": ["다", "라"], "staff": []}
         with mock.patch("commands.ui.views.BotManager") as bm, \
+                mock.patch.object(views.user_team_cache, "get", return_value=previous), \
                 mock.patch("commands.ui.views.check_cooldown", mock.AsyncMock(return_value=False)):
             bm.get_instance.return_value = bot
-            inter = FakeInteraction(user_id=7)
-            inter.response.send_modal = mock.AsyncMock()
-            await TeamInputView(scrim_day=6, scrim_month=10, scrim_weekday="화요일").add_team_callback(inter)
+            for team_name, players in (("지난팀", "다\n라"), ("실패팀", "가\n나")):
+                inter = FakeInteraction(user_id=7)
+                inter.response.send_modal = mock.AsyncMock()
+                await TeamInputView(scrim_day=6, scrim_month=10, scrim_weekday="화요일").add_team_callback(inter)
 
-        modal = inter.response.send_modal.call_args.args[0]
-        self.assertEqual(modal.team_name_input.default, "실패팀")
-        self.assertEqual(modal.players_input.default, "가\n나")
+                modal = inter.response.send_modal.call_args.args[0]
+                self.assertEqual((modal.team_name_input.default, modal.players_input.default), (team_name, players))
+                team_pipeline.remember_failed_input("7", TeamData(name="실패팀", players=["가", "나"]))
         team_pipeline._failed_inputs.clear()
 
 
