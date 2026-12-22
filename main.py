@@ -52,8 +52,10 @@ from commands.operator_pick import PickButton
 from commands.role_request import DecisionButton, RequestButton
 from commands.room_code import WeatherButton, 방코드
 from commands.warning import 제재부여
-from config.logging_config import ScrimbotLogger
+from config.logging_config import get_logger
 from config.settings import settings
+
+logger = get_logger("main")
 
 
 def _register_client_events(client: ScrimBot) -> None:
@@ -98,9 +100,6 @@ def _register_app_commands(client: ScrimBot) -> None:
 
 async def main():
     try:
-        ScrimbotLogger.setup_logging(settings.LOG_LEVEL, settings.LOG_FILE)
-        logger = ScrimbotLogger.get_logger("main")
-
         is_valid, config_errors = settings.validate()
         if not is_valid:
             logger.error("[시작] 봇 필수 설정값 누락:")
