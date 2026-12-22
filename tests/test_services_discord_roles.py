@@ -26,7 +26,7 @@ class MissingGroupRoleTest(unittest.IsolatedAsyncioTestCase):
             [('팀2', TeamData(name='팀2', players=['bob']), 0)],
         ]
         service = DiscordService(processor=SimpleNamespace(client=None), team_data_manager=SimpleNamespace())
-        service._apply_role_updates = mock.AsyncMock()
+        service._apply_role_updates = mock.AsyncMock(return_value=[])
 
         with mock.patch.object(discord_service.settings, 'GROUP_CHANNEL_IDS', {'A': 1, 'B': 2}), \
              self.assertLogs('scrim-bot.discord_service', level='INFO') as logs:

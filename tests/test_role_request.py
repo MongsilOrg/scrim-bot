@@ -957,7 +957,7 @@ class GroupRoleGrantTest(unittest.IsolatedAsyncioTestCase):
         holder.roles = left.roles = other_team.roles = [role]
         guild = SimpleNamespace(roles=[role], members=[joined, holder, left, other_team])
         service = DiscordService(processor=SimpleNamespace(client=None), team_data_manager=SimpleNamespace())
-        service._apply_role_updates = AsyncMock()
+        service._apply_role_updates = AsyncMock(return_value=[])
 
         await service.change_group_role(guild, 'A', *names)
 

@@ -1,7 +1,11 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
+import aiohttp
+
+from models.team_data import TeamData
+from services import discord_service
 from services.discord_service import DiscordService
 
 
@@ -48,6 +52,49 @@ class RoleUpdatesTest(unittest.IsolatedAsyncioTestCase):
 
         left.remove_roles.assert_awaited_once_with(B)
         left.edit.assert_not_awaited()
+
+
+class FailedRoleAlertTest(unittest.IsolatedAsyncioTestCase):
+    async def _assign(self, members, participants):
+        service = DiscordService(processor=SimpleNamespace(client='client'), team_data_manager=SimpleNamespace())
+        guild = SimpleNamespace(roles=[A, B], members=members)
+        groups = [[('팀', TeamData(name='팀', players=participants), 0)]]
+        send = AsyncMock(return_value=True)
+        with patch.object(discord_service.settings, 'GROUP_CHANNEL_IDS', {'A': 1, 'B': 2}), \
+                patch.object(discord_service.asyncio, 'sleep', AsyncMock()), \
+                patch.object(discord_service.alerts, 'send', send):
+            await service.handle_discord_roles(guild, groups)
+        return send
+
+    def _named(self, name, user_id, roles):
+        m = member(name, roles)
+        m.id, m.name, m.nick, m.global_name = user_id, name, None, None
+        return m
+
+    async def test_failed_member_is_listed(self):
+        moved, joined = self._named('이동', 1, [EVERYONE, B]), self._named('추가', 2, [EVERYONE])
+        moved.edit.side_effect = aiohttp.ClientConnectionError()
+
+        send = await self._assign([moved, joined], ['이동', '추가'])
+
+        joined.add_roles.assert_awaited_once_with(A)
+        text = send.await_args.args[1].children[0].children[0].content
+        self.assertIn('<@1> A조 추가, B조 제거', text)
+        self.assertNotIn('<@2>', text)
+
+    async def test_long_list_is_shortened(self):
+        members = [self._named(f'선수{i}', i, [EVERYONE]) for i in range(60)]
+        for m in members:
+            m.edit.side_effect = m.add_roles.side_effect = TimeoutError()
+
+        send = await self._assign(members, [m.name for m in members])
+
+        text = send.await_args.args[1].children[0].children[0].content
+        self.assertIn('외 40명', text)
+
+    async def test_success_sends_nothing(self):
+        send = await self._assign([self._named('추가', 2, [EVERYONE])], ['추가'])
+        send.assert_not_awaited()
 
 
 if __name__ == '__main__':

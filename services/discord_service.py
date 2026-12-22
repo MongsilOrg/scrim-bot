@@ -6,10 +6,11 @@ import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
 
 from commands.ui.roster_views import GroupRosterView, build_rest_day_guide_view
-from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date
+from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests
+from services import alerts
 from services.notion_api import get_server_info
 from utils.helpers import (
     get_current_kst_time, get_group_letter,
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
 logger = get_logger('discord_service')
 
 GROUP_IMAGE_FILENAME = 'group_mmr_table.png'
+# 봇 권한이 사라지면 전원이 실패해 메시지 글자 수 한도를 넘음
+MAX_FAILED_MEMBERS = 20
 
 
 class DiscordService:
@@ -203,36 +206,44 @@ class DiscordService:
 
         except Exception as e:
             logger.error(f"[Discord] 기존 조별 공지 메시지 수정 실패: {e}", exc_info=True)
+            await self._alert(
+                f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
+                "조별 공지",
+            )
 
-    async def _retry_discord(self, coro_factory, *, error_message: str, retries: int = 3, base_delay: float = 0.2) -> None:
+    async def _retry_discord(self, coro_factory, *, error_message: str, retries: int = 3, base_delay: float = 0.2) -> bool:
         for retry in range(retries):
             try:
                 await coro_factory()
-                return
+                return True
             except DISCORD_ERRORS as e:
                 if retry == retries - 1:
                     logger.error(f"{error_message}: {e}", exc_info=True)
                 else:
                     await asyncio.sleep(base_delay)
+        return False
 
-    async def _update_member_roles_with_retry(self, member, roles_to_remove, roles_to_add):
+    async def _update_member_roles_with_retry(self, member, roles_to_remove, roles_to_add) -> bool:
         try:
+            done = True
             if roles_to_remove:
-                await self._retry_discord(
+                done = await self._retry_discord(
                     lambda: member.remove_roles(*roles_to_remove),
                     error_message=f"[Discord] 역할 제거 실패 - 멤버: {member.display_name}",
                 )
 
             if roles_to_add:
-                await self._retry_discord(
+                done = await self._retry_discord(
                     lambda: member.add_roles(*roles_to_add),
                     error_message=f"[Discord] 역할 추가 실패 - 멤버: {member.display_name}",
-                )
+                ) and done
+            return done
 
         except Exception as e:
             logger.error(f"[Discord] 멤버 역할 업데이트 실패 - 멤버: {member.display_name}: {e}", exc_info=True)
+            return False
 
-    async def _edit_member_roles_with_retry(self, member, roles_to_remove, roles_to_add):
+    async def _edit_member_roles_with_retry(self, member, roles_to_remove, roles_to_add) -> bool:
         def edit():
             # 보내는 시점의 역할 목록에서 계산해 다른 경로로 바뀐 역할을 덮어쓰지 않음
             roles = [r for r in member.roles if not r.is_default() and r not in roles_to_remove]
@@ -240,9 +251,10 @@ class DiscordService:
             return member.edit(roles=roles)
 
         try:
-            await self._retry_discord(edit, error_message=f"[Discord] 역할 변경 실패 - 멤버: {member.display_name}")
+            return await self._retry_discord(edit, error_message=f"[Discord] 역할 변경 실패 - 멤버: {member.display_name}")
         except Exception as e:
             logger.error(f"[Discord] 멤버 역할 업데이트 실패 - 멤버: {member.display_name}: {e}", exc_info=True)
+            return False
 
     def _resolve_guild(self, guild: Optional[discord.Guild]) -> Optional[discord.Guild]:
         if not guild and self._processor.client:
@@ -282,7 +294,8 @@ class DiscordService:
                 role_updates.append((member, roles_to_remove, roles_to_add))
         return role_updates
 
-    async def _apply_role_updates(self, role_updates: list) -> None:
+    async def _apply_role_updates(self, role_updates: list) -> list:
+        """반환은 실패한 변경"""
         # 역할 추가와 제거는 서버당 10초 10건 한도를 같이 쓰고 멤버 수정은 한도가 따로라 두 줄로 나눠 동시에 보냄
         edits, singles = [], []
         edit_calls = single_calls = 0
@@ -295,14 +308,35 @@ class DiscordService:
                 singles.append(update)
                 single_calls += calls
 
+        failed = []
+
         async def run(updates, apply):
-            for member, roles_to_remove, roles_to_add in updates:
-                await apply(member, roles_to_remove, roles_to_add)
+            for update in updates:
+                if not await apply(*update):
+                    failed.append(update)
 
         await asyncio.gather(
             run(edits, self._edit_member_roles_with_retry),
             run(singles, self._update_member_roles_with_retry),
         )
+        return failed
+
+    async def _alert(self, text: str, title: str) -> None:
+        try:
+            await alerts.send(self._processor.client, warning_view(text, title=title))
+        except Exception as e:
+            logger.error(f"[Discord] 운영진 알림 전송 실패: {e}", exc_info=True)
+
+    async def _alert_failed_roles(self, failed: list) -> None:
+        if not failed:
+            return
+        lines = ["아래 선수의 조 역할을 바꾸지 못했습니다.", "디스코드에서 조 역할을 직접 바꿔 주시기 바랍니다."]
+        for member, roles_to_remove, roles_to_add in failed[:MAX_FAILED_MEMBERS]:
+            changes = [f"{role.name} 추가" for role in roles_to_add] + [f"{role.name} 제거" for role in roles_to_remove]
+            lines.append(f"<@{member.id}> {', '.join(changes)}")
+        if len(failed) > MAX_FAILED_MEMBERS:
+            lines.append(f"외 {len(failed) - MAX_FAILED_MEMBERS}명")
+        await self._alert('\n'.join(lines), "조 역할")
 
     async def handle_discord_roles(self, guild: discord.Guild, groups: List[List]) -> None:
         try:
@@ -329,12 +363,14 @@ class DiscordService:
 
             role_updates = self._build_role_updates(guild, group_roles, today_participants)
             applying = time.monotonic()
-            await self._apply_role_updates(role_updates)
+            failed = await self._apply_role_updates(role_updates)
             changes = sum(len(remove) + len(add) for _, remove, add in role_updates)
             logger.info(f"[Discord] 조 역할 갱신 - 멤버 {len(role_updates)}명, 변경 {changes}건, 전체 {time.monotonic() - started:.1f}초, 적용 {time.monotonic() - applying:.1f}초")
+            await self._alert_failed_roles(failed)
 
         except Exception as e:
             logger.error(f"[Discord] 역할 처리 실패: {e}", exc_info=True)
+            await self._alert("조 역할을 바꾸지 못했습니다.\n참가자의 조 역할을 직접 확인해 주시기 바랍니다.", "조 역할")
 
     async def change_group_role(
         self, guild: discord.Guild, group_letter: str, joined: Iterable[str],
@@ -365,12 +401,14 @@ class DiscordService:
                         role_updates.append((member, set(), {group_role}))
                 elif keys & revoke and not keys & keep and group_role in member.roles:
                     role_updates.append((member, {group_role}, set()))
-            await self._apply_role_updates(role_updates)
+            failed = await self._apply_role_updates(role_updates)
 
             logger.info(f"[Discord] 조 역할 변경 완료 - 조: {group_letter}조, 변경된 멤버: {len(role_updates)}명")
+            await self._alert_failed_roles(failed)
 
         except Exception as e:
             logger.error(f"[Discord] 조 역할 변경 실패: {e}", exc_info=True)
+            await self._alert(f"로스터 변경 뒤 {group_letter}조 역할을 바꾸지 못했습니다.\n바뀐 선수의 조 역할을 직접 확인해 주시기 바랍니다.", "조 역할")
 
     @staticmethod
     def _sorted_group_voice_channels(guild: discord.Guild, group_letter: str) -> Optional[List[discord.VoiceChannel]]:
