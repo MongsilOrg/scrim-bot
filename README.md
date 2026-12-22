@@ -24,7 +24,8 @@
 
 하루 사이클을 백그라운드 태스크로 돌립니다.\
 순서는 17시 조 편성, 20시 경기 시작, 22시 다음 날 스크림 전환입니다.\
-팀 데이터는 메모리에 두고 재시작할 때 JSON 백업에서 복원하며, 팀 MMR은 이터널 리턴 Open API에서 주기적으로 갱신합니다.
+팀 데이터는 메모리에 두고 재시작할 때 JSON 백업에서 복원합니다.\
+팀 MMR은 이터널 리턴 Open API에서 주기적으로 갱신합니다.
 
 ## 실행
 
@@ -51,7 +52,7 @@ python main.py
 | ALERT_CHANNEL_ID | 선택 | 운영진 알림 채널 ID |
 | SCHEDULE_CHANNEL_ID | 선택 | 주간 일정 대시보드 채널 ID |
 | ROLE_REQUEST_CHANNEL_ID | 선택 | 권한 신청 버튼을 올릴 채널 ID |
-| TICKET_CATEGORY_ID | 선택 | 오래 대화가 없는 티켓을 정리할 카테고리 ID |
+| TICKET_CATEGORY_ID | 선택 | 티켓 채널이 있는 카테고리 ID.<br>오랫동안 대화가 없는 티켓을 자동으로 삭제 |
 | TEST_ACCOUNT_CONTACT_ID | 선택 | 테스트 계정 문의 안내에 표시할 사용자 ID |
 | GROUP_CATEGORY_PATTERN | 선택 | 조별 음성채널 카테고리 이름 패턴.<br>`{letter}` 자리에 조 문자가 들어감 |
 | LABS_URL | 선택 | 버튼 링크에 쓰는 Labs 주소.<br>기본값 `https://labs.mongsil.dev` |
