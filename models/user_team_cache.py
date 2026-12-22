@@ -1,45 +1,31 @@
-from datetime import datetime
-from typing import Optional, Dict
+from typing import Dict, Optional
 
 from config.logging_config import get_logger
-from utils.helpers import KST, load_json, save_json_atomic
+from utils.helpers import load_json, save_json_atomic
+
+from .team_data import TeamData
 
 logger = get_logger('user_team_cache')
 
+CACHE_PATH = "data/user_team_cache.json"
+_cache: Optional[Dict[str, dict]] = None
 
-class UserTeamCache:
-    _instance: Optional["UserTeamCache"] = None
 
-    def __new__(cls, cache_path: str = "data/user_team_cache.json"):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+def _load() -> Dict[str, dict]:
+    global _cache
+    if _cache is None:
+        _cache = load_json(CACHE_PATH, dict) or {}
+    return _cache
 
-    def __init__(self, cache_path: str = "data/user_team_cache.json"):
-        if hasattr(self, "_initialized") and self._initialized:
-            return
-        self._cache_path = cache_path
-        self._data: Dict[str, dict] = {}
-        self._load()
-        self._initialized = True
 
-    def _load(self) -> None:
-        self._data = load_json(self._cache_path, dict) or {}
+def get(user_id: str) -> Optional[dict]:
+    return _load().get(user_id)
 
-    def _save(self) -> None:
-        try:
-            save_json_atomic(self._cache_path, self._data, indent=2)
-        except OSError as e:
-            logger.error(f"[캐시] 캐시 파일 저장 실패: {e}", exc_info=True)
 
-    def get(self, user_id: str) -> Optional[dict]:
-        return self._data.get(user_id)
-
-    def set(self, user_id: str, data: dict) -> None:
-        self._data[user_id] = {
-            "team_name": data["team_name"],
-            "players": list(data["players"]),
-            "staff": list(data.get("staff", [])),
-            "cached_at": datetime.now(KST).isoformat(),
-        }
-        self._save()
+def save(user_id: str, team: TeamData) -> None:
+    cache = _load()
+    cache[user_id] = {"team_name": team.name, "players": list(team.players), "staff": list(team.staff)}
+    try:
+        save_json_atomic(CACHE_PATH, cache, indent=2)
+    except OSError as e:
+        logger.error(f"[캐시] 캐시 파일 저장 실패: {e}", exc_info=True)

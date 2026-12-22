@@ -124,7 +124,7 @@ class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
         ).start()
         mock.patch.object(team_pipeline, "_fetch_team_mmr_or", mock.AsyncMock(return_value=0.0)).start()
         mock.patch.object(team_pipeline, "update_temp_message", mock.AsyncMock()).start()
-        mock.patch.object(team_pipeline, "_save_user_cache").start()
+        mock.patch.object(team_pipeline.user_team_cache, "save").start()
         mock.patch.object(team_pipeline, "schedule_mmr_refresh").start()
         return team_pipeline
 

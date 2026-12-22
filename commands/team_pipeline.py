@@ -10,9 +10,8 @@ from commands.ui.warning_modals import REASON_TYPE, send_sanction_dm
 from utils.scrim_history import record_assignment
 from config.logging_config import get_logger
 from config.settings import settings
-from models import role_requests
+from models import role_requests, user_team_cache
 from models.team_data import TeamData
-from models.user_team_cache import UserTeamCache
 from services import alerts
 from utils.helpers import build_member_lookup, get_current_kst_time, get_group_role_mention
 from utils.layout_helpers import info_view, inline_code, send_error_message, update_temp_message, warning_view
@@ -168,17 +167,6 @@ async def _fetch_team_mmr_or(team_processor: "TeamProcessor", team_data: TeamDat
     return fallback_mmr
 
 
-def _save_user_cache(user_id: str, team_data: TeamData) -> None:
-    try:
-        UserTeamCache().set(user_id, {
-            "team_name": team_data.name,
-            "players": team_data.players,
-            "staff": team_data.staff,
-        })
-    except Exception as e:
-        logger.warning(f"[팀파이프라인] 캐시 저장 실패: {e}")
-
-
 FAILED_INPUT_TTL_SECONDS = 30 * 60
 _failed_inputs: Dict[str, Tuple[float, Optional[str], dict]] = {}
 
@@ -272,7 +260,7 @@ async def process_team_registration(
             return
 
         registered = True
-        _save_user_cache(user_id, team_data)
+        user_team_cache.save(user_id, team_data)
 
         players_str = ', '.join(team_data.players) if team_data.players else '없음'
         staff_str = ', '.join(team_data.staff) if team_data.staff else '없음'
@@ -362,7 +350,7 @@ async def process_team_edit(
             await update_temp_message(temp_message, replace_reason, discord.Color.red())
             return
 
-        _save_user_cache(user_id, new_team_data)
+        user_team_cache.save(user_id, new_team_data)
 
         _apply_unverified_transition(
             team_data_manager,

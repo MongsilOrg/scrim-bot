@@ -52,7 +52,7 @@ class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(team_pipeline, '_validate_inputs', mock.AsyncMock(return_value=True)), \
                 mock.patch.object(team_pipeline, '_validate_team_rules', mock.AsyncMock(return_value=(True, False))), \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=0.0)), \
-                mock.patch.object(team_pipeline, '_save_user_cache'), \
+                mock.patch.object(team_pipeline.user_team_cache, 'save'), \
                 mock.patch.object(team_pipeline, '_send_edit_result', mock.AsyncMock()), \
                 mock.patch.object(team_pipeline, '_update_mmr_message_for_individual_team', mock.AsyncMock()), \
                 mock.patch.object(team_pipeline, 'get_current_kst_time', return_value=now):

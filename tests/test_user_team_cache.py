@@ -1,33 +1,37 @@
-import pytest
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
 
-from models.user_team_cache import UserTeamCache
-
-
-@pytest.fixture(autouse=True)
-def reset_singleton():
-    UserTeamCache._instance = None
-    yield
-    UserTeamCache._instance = None
+from models import user_team_cache
+from models.team_data import TeamData
 
 
-class TestUserTeamCache:
-    def test_persistence(self, tmp_path):
-        path = str(tmp_path / "user_team_cache.json")
-        cache1 = UserTeamCache(cache_path=path)
-        cache1.set("123", {"team_name": "Persist", "players": ["p1", "p2", "p3"], "staff": []})
+class UserTeamCacheTest(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'user_team_cache.json'
+        for name, value in (('CACHE_PATH', str(self.path)), ('_cache', None)):
+            patcher = mock.patch.object(user_team_cache, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-        cache2 = UserTeamCache(cache_path=path)
-        result = cache2.get("123")
-        assert result["team_name"] == "Persist"
+    def test_saved_team_survives_restart(self):
+        user_team_cache.save('1', TeamData(name='옛팀', players=['가']))
+        user_team_cache.save('123', TeamData(name='Persist', players=['p1', 'p2', 'p3'], staff=['s1']))
+        user_team_cache._cache = None
 
-    def test_corrupted_file(self, tmp_path):
-        path = str(tmp_path / "user_team_cache.json")
-        with open(path, "w") as f:
-            f.write("INVALID JSON{{{")
-        cache = UserTeamCache(cache_path=path)
-        assert cache.get("123") is None
+        self.assertEqual(user_team_cache.get('123'),
+                         {'team_name': 'Persist', 'players': ['p1', 'p2', 'p3'], 'staff': ['s1']})
+        self.assertEqual(user_team_cache.get('1')['team_name'], '옛팀')
 
-    def test_missing_file(self, tmp_path):
-        path = str(tmp_path / "nonexistent.json")
-        cache = UserTeamCache(cache_path=path)
-        assert cache.get("999") is None
+    def test_missing_or_corrupted_file_is_empty(self):
+        self.assertIsNone(user_team_cache.get('123'))
+        self.path.write_text('INVALID JSON{{{')
+        user_team_cache._cache = None
+        self.assertIsNone(user_team_cache.get('123'))
+
+
+if __name__ == '__main__':
+    unittest.main()

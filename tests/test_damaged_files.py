@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from bot import events
 from config.settings import settings
-from models import role_requests, schedule_manager
+from models import role_requests, schedule_manager, user_team_cache
 from models.team_data_manager import TeamDataManager
-from models.user_team_cache import UserTeamCache
+from models.team_data import TeamData
 from services import labs_api, labs_logs
 from utils import helpers
 
@@ -53,8 +53,8 @@ class DamagedFileTest(unittest.TestCase):
 
     def test_team_cache_keeps_original(self):
         self.write('INVALID')
-        with patch.object(UserTeamCache, '_instance', None):
-            UserTeamCache(cache_path=self.path).set('1', {'team_name': 'a', 'players': []})
+        with patch.object(user_team_cache, '_cache', None), patch.object(user_team_cache, 'CACHE_PATH', self.path):
+            user_team_cache.save('1', TeamData(name='a'))
         self.assert_kept('INVALID')
 
     def test_schedule_keeps_original_and_drops_half_read_values(self):

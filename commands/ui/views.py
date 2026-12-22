@@ -16,10 +16,10 @@ from utils.layout_helpers import (
     format_kr_date,
 )
 from commands.team_pipeline import recall_failed_input, schedule_mmr_refresh
+from models import user_team_cache
 from models.team_data_manager import (
     NEXT_OPEN_NOTICE, PHASE_ASSIGNED, PHASE_CANCELLED, PHASE_CLOSED, PHASE_OPEN,
 )
-from models.user_team_cache import UserTeamCache
 from models.warning_manager import MASTERS_NOT_DEDUCTED
 from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin, resolve_scrim_date
 
@@ -179,11 +179,7 @@ class TeamInputView(LayoutView):
                 # 방금 실패한 입력이 지난 신청 기록보다 우선
                 prefill = recall_failed_input(str(interaction.user.id))
                 if prefill is None:
-                    try:
-                        prefill = UserTeamCache().get(str(interaction.user.id))
-                    except Exception as e:
-                        logger.warning(f"[뷰] 캐시 조회 실패: {e}")
-                prefill = prefill or {}
+                    prefill = user_team_cache.get(str(interaction.user.id)) or {}
                 modal = TeamModal(
                     default_team_name=prefill.get("team_name", ""),
                     default_players="\n".join(prefill.get("players", [])),

@@ -28,7 +28,7 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         interaction.user.id = 9
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=0.0)) as fetch, \
-                mock.patch.object(team_pipeline, '_save_user_cache'), \
+                mock.patch.object(team_pipeline.user_team_cache, 'save'), \
                 mock.patch.object(team_pipeline, '_update_changed_team', mock.AsyncMock()) as changed, \
                 mock.patch.object(team_pipeline.role_requests, 'rename_team') as renamed, \
                 mock.patch.object(team_pipeline, '_record_roster_change'), \
@@ -67,7 +67,7 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.unverified_teams = set()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \
-                mock.patch.object(team_pipeline, '_save_user_cache'), \
+                mock.patch.object(team_pipeline.user_team_cache, 'save'), \
                 mock.patch.object(team_pipeline, '_update_changed_team', mock.AsyncMock()) as changed, \
                 mock.patch.object(team_pipeline.role_requests, 'rename_team') as renamed, \
                 mock.patch.object(team_pipeline, '_record_roster_change'), \
@@ -101,7 +101,7 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.unverified_teams = set()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \
-                mock.patch.object(team_pipeline, '_save_user_cache'), \
+                mock.patch.object(team_pipeline.user_team_cache, 'save'), \
                 mock.patch.object(team_pipeline, '_update_changed_team', mock.AsyncMock()) as changed, \
                 mock.patch.object(team_pipeline.role_requests, 'rename_team') as renamed, \
                 mock.patch.object(team_pipeline, '_record_roster_change'), \
