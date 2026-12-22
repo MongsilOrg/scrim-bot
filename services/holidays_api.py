@@ -14,6 +14,11 @@ BASE_URL = "https://holidays.hyunbin.page"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 _holiday_cache: Dict[int, Dict[str, List[str]]] = {}
+# 임시공휴일이 추가될 수 있어 하루 한 번 다시 받고, 실패하면 10분 간격으로 다시 받음
+_holiday_day: Dict[int, date] = {}
+_holiday_tried: Dict[int, datetime] = {}
+HOLIDAY_RETRY = timedelta(minutes=10)
+_holiday_lock = asyncio.Lock()
 
 SEASON_URL = "https://open-api.bser.io/v2/data/Season"
 SEASON_RETRY = timedelta(minutes=10)
@@ -37,35 +42,35 @@ def _to_date(value: Optional[Union[date, datetime]]) -> date:
     return value
 
 
-async def fetch_holidays(
-    year: Optional[int] = None,
-    *,
-    force_refresh: bool = False,
-) -> Dict[str, List[str]]:
-    if year is None:
-        year = get_current_kst_time().year
+async def fetch_holidays(year: int) -> Dict[str, List[str]]:
+    # 조회 중에 들어온 호출은 빈 목록 대신 조회 결과를 기다림
+    async with _holiday_lock:
+        now = get_current_kst_time()
+        tried = _holiday_tried.get(year)
+        if _holiday_day.get(year) != now.date() and (tried is None or now - tried >= HOLIDAY_RETRY):
+            _holiday_tried[year] = now
+            data = await _request_holidays(year)
+            if data is not None:
+                _holiday_cache[year] = data
+                _holiday_day[year] = now.date()
+    return _holiday_cache.get(year, {})
 
-    if not force_refresh and year in _holiday_cache:
-        return _holiday_cache[year]
 
+async def _request_holidays(year: int) -> Optional[Dict[str, List[str]]]:
     url = f"{BASE_URL}/{year}.json"
     try:
         async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
             async with session.get(url) as response:
                 response.raise_for_status()
                 data = await response.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        logger.error(f"[공휴일] {year}년 공휴일 조회 실패 - {url}: {e}", exc_info=True)
-        return _holiday_cache.get(year, {})
     except Exception as e:
-        logger.error(f"[공휴일] {year}년 공휴일 처리 중 예외 - {url}: {e}", exc_info=True)
-        return _holiday_cache.get(year, {})
+        logger.error(f"[공휴일] {year}년 공휴일 조회 실패 - {url}: {type(e).__name__} {e}")
+        return None
 
     if not isinstance(data, dict):
         logger.error(f"[공휴일] {year}년 응답 형식이 올바르지 않습니다: {type(data)}")
-        return _holiday_cache.get(year, {})
+        return None
 
-    _holiday_cache[year] = data
     logger.info(f"[공휴일] {year}년 공휴일 {len(data)}일 로드 완료")
     return data
 

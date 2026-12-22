@@ -71,7 +71,11 @@ def _last_row(date: str):
     except OSError:
         return None
     for line in reversed(lines):
-        row = json.loads(line)
+        try:
+            row = json.loads(line)
+        except ValueError:
+            logger.warning("[조편성기록] 읽지 못한 줄을 건너뜀")
+            continue
         if row.get('date') == date:
             return row
     return None

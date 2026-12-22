@@ -1,7 +1,7 @@
 """Labs 점수 계산 대회 연동. LABS_SCRIM_TOKEN이 없으면 모두 건너뜀."""
 import asyncio
 from datetime import date, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import aiohttp
 import discord
@@ -59,14 +59,14 @@ def operator_ids(guild: discord.Guild) -> List[str]:
     return sorted({str(m.id) for role in guild.roles if role.name in names for m in role.members if not m.bot})
 
 
-async def request(method: str, path: str, body: Optional[dict] = None) -> Optional[dict]:
+async def request(method: str, path: str, body: Optional[dict] = None, *, accept: Tuple[int, ...] = (200,)) -> Optional[dict]:
     headers = {'x-bot-token': settings.LABS_SCRIM_TOKEN, 'User-Agent': 'agent-local'}
     url = f"{settings.LABS_API_URL.rstrip('/')}{path}"
     try:
         async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT, headers=headers) as session:
             async with session.request(method, url, json=body) as resp:
                 data = await resp.json(content_type=None) if resp.content_length != 0 else None
-                if resp.status != 200:
+                if resp.status not in accept:
                     logger.warning(f"[Labs] {method} {path} 응답 {resp.status} {data.get('status') if isinstance(data, dict) else ''}")
                     return None
                 return data if isinstance(data, dict) else None

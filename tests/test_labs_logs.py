@@ -54,6 +54,26 @@ class LabsLogsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.request.await_args.args[2]['logs'][0]['key'], key)
         self.assertEqual(self.saved(), [])
 
+    async def test_rejected_record_does_not_block_the_rest(self):
+        for team in ('가', '나', '다', '라', '마'):
+            labs_logs.record('신청', USER, team)
+
+        async def request(method, path, body, *, accept):
+            if any(r['team'] == '다' for r in body['logs']):
+                return {'status': 'invalid'}
+            sent.extend(r['team'] for r in body['logs'])
+            return {'status': 'ok'}
+        sent = []
+        self.request.side_effect = request
+
+        with self.assertLogs(labs_logs.logger, 'ERROR') as logs:
+            self.assertTrue(await labs_logs.flush())
+
+        self.assertEqual(sorted(sent), sorted(['가', '나', '라', '마']))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('"team": "다"', logs.output[0])
+        self.assertEqual(self.saved(), [])
+
     async def test_overflow_keeps_game_ids(self):
         with patch.object(labs_logs, 'QUEUE_MAX', 2):
             labs_logs.record_games('K3PQ8M', '2025-11-24', 'A', [{'roundNo': 1, 'gameId': 11}])

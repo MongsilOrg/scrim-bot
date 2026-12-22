@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from services import holidays_api
@@ -214,6 +214,45 @@ class TestPreseason(unittest.IsolatedAsyncioTestCase):
         text = build_rest_day_guide_view("팀", "1", preseason=True).children[0].children[0].content
         self.assertIn("프리시즌 스크림 자율 진행 안내", text)
         self.assertNotIn("주말", text)
+
+
+class HolidayCacheTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 31, 21, 0, tzinfo=KST)
+        self.request = AsyncMock(return_value={"2027-01-01": ["신정"]})
+        for target, value in (("_request_holidays", self.request), ("get_current_kst_time", lambda: self.now)):
+            patcher = patch.object(holidays_api, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for cache in (holidays_api._holiday_cache, holidays_api._holiday_day, holidays_api._holiday_tried):
+            patcher = patch.dict(cache, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def test_failure_is_retried_after_ten_minutes(self):
+        self.request.return_value = None
+        for _ in range(3):
+            self.assertEqual(await holidays_api.fetch_holidays(2027), {})
+        self.assertEqual(self.request.await_count, 1)
+
+        self.now += timedelta(minutes=10)
+        self.request.return_value = {"2027-01-01": ["신정"]}
+        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 1)), ["신정"])
+
+    async def test_added_holiday_is_seen_next_day(self):
+        await holidays_api.fetch_holidays(2027)
+        await holidays_api.fetch_holidays(2027)
+        self.assertEqual(self.request.await_count, 1)
+
+        self.now += timedelta(days=1)
+        self.request.return_value = {"2027-01-01": ["신정"], "2027-01-04": ["임시공휴일"]}
+        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 4)), ["임시공휴일"])
+
+    async def test_next_day_failure_keeps_previous_list(self):
+        await holidays_api.fetch_holidays(2027)
+        self.now += timedelta(days=1)
+        self.request.return_value = None
+        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 1)), ["신정"])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """팀 신청, 수정, 취소와 조별 게임 ID 기록을 Labs 운영 화면에 남김. 보내지 못한 기록은 파일에 두었다가 동기화 주기마다 다시 보냄."""
 import asyncio
+import json
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -122,9 +123,17 @@ async def flush() -> bool:
         return False
     async with _lock:
         queue = _load()
+        size = BATCH
         while queue:
-            batch = queue[:BATCH]
-            data = await labs_api.request('POST', '/api/bot/scrim-logs', {'logs': batch})
+            batch = queue[:size]
+            data = await labs_api.request('POST', '/api/bot/scrim-logs', {'logs': batch}, accept=(200, 400))
+            if data and data.get('status') == 'invalid':
+                # Labs는 기록 하나만 틀려도 묶음 전체를 거절하므로 반씩 줄여 틀린 기록만 뺌
+                if len(batch) > 1:
+                    size = len(batch) // 2
+                    continue
+                logger.error(f"[기록] Labs가 거절한 기록을 대기열에서 뺌: {json.dumps(batch[0], ensure_ascii=False)}")
+                data = {'status': 'ok'}
             if not data or data.get('status') != 'ok':
                 logger.warning(f"[기록] Labs에 보내지 못해 다음 주기에 다시 보냄 - 남은 기록 {len(queue)}건")
                 return False

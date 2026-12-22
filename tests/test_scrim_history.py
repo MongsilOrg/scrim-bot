@@ -55,6 +55,13 @@ class ScrimHistoryTest(unittest.IsolatedAsyncioTestCase):
         second = [json.loads(line) for line in open(path, encoding="utf-8")][1]
         self.assertEqual([row["team"] for row in second["reserve"]], ["C팀"])
 
+    def test_broken_line_is_skipped(self):
+        path = os.path.join(tempfile.mkdtemp(), "history.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{"date": "2026-12-22", "registered": 3}\n{"date": "2026-12-2\n')
+        with patch.object(scrim_history, "HISTORY_FILE", path):
+            self.assertEqual(scrim_history._last_row("2026-12-22")["registered"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

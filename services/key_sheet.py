@@ -105,11 +105,7 @@ def _base() -> str:
 
 def _read() -> Optional[dict]:
     resp = _open().get(_base(), params={'includeGridData': 'true', 'fields': FIELDS}, timeout=TIMEOUT)
-    if resp.status_code == 429 or resp.status_code >= 500:
-        resp.raise_for_status()
-    if resp.status_code != 200:
-        logger.warning(f"[서버 키] 시트 읽기 응답 {resp.status_code}")
-        return None
+    resp.raise_for_status()
     sheets = resp.json().get('sheets') or []
     first = next((s for s in sheets if (s.get('properties') or {}).get('index', 0) == 0), None)
     layout = parse(first) if first else None
@@ -130,9 +126,7 @@ def _set(layout: dict, row: dict, value: str) -> bool:
     key_cell = _a1(layout, layout['key_col'], row['pos'])
     name_cell = _a1(layout, layout['name_col'], row['pos'])
     resp = session.get(f"{_base()}/values:batchGet", params={'ranges': [key_cell, name_cell]}, timeout=TIMEOUT)
-    if resp.status_code != 200:
-        logger.warning(f"[서버 키] 칸 확인 응답 {resp.status_code}")
-        return False
+    resp.raise_for_status()
     ranges = resp.json().get('valueRanges') or []
     if len(ranges) != 2 or _single(ranges[0]).strip() != row['key'] or _single(ranges[1]) != row['name']:
         logger.warning("[서버 키] 읽은 뒤 시트가 바뀌어 쓰지 않음")
@@ -140,9 +134,7 @@ def _set(layout: dict, row: dict, value: str) -> bool:
     # RAW라 =로 시작하는 이름도 수식이 되지 않음
     resp = session.put(f"{_base()}/values/{quote(name_cell, safe='')}", params={'valueInputOption': 'RAW'},
                        json={'values': [[value]]}, timeout=TIMEOUT)
-    if resp.status_code != 200:
-        logger.warning(f"[서버 키] 칸 쓰기 응답 {resp.status_code}")
-        return False
+    resp.raise_for_status()
     return True
 
 

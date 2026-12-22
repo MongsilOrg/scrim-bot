@@ -34,6 +34,8 @@ def reply(status=200, data=None):
     resp = MagicMock()
     resp.status_code = status
     resp.json.return_value = data or {}
+    if status >= 400:
+        resp.raise_for_status.side_effect = requests.HTTPError(response=resp)
     return resp
 
 
@@ -84,11 +86,13 @@ class SetCase(unittest.TestCase):
             self.session.get.return_value = reply(data=data)
             self.assertFalse(key_sheet._set(self.layout, self.row, '새 사람'))
         self.session.get.return_value = reply(status=403)
-        self.assertFalse(key_sheet._set(self.layout, self.row, '새 사람'))
+        with self.assertRaises(requests.HTTPError):
+            key_sheet._set(self.layout, self.row, '새 사람')
         self.session.put.assert_not_called()
         self.session.get.return_value = reply(data=ranges(K2, ''))
         self.session.put.return_value = reply(status=500)
-        self.assertFalse(key_sheet._set(self.layout, self.row, '새 사람'))
+        with self.assertRaises(requests.HTTPError):
+            key_sheet._set(self.layout, self.row, '새 사람')
 
 
 class ApplyCase(unittest.TestCase):
@@ -205,9 +209,14 @@ class TickCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(levels[-2:], ['ERROR', 'INFO'])
         self.assertEqual(key_sheet._fails, 0)
 
-    async def test_시트의_503은_같은_횟수에_세고_응답_코드를_남김(self):
+    async def test_시트의_실패_응답은_같은_횟수에_세고_응답_코드를_남김(self):
+        for status in (403, 503):
+            with self.subTest(status=status), patch.object(key_sheet, '_fails', 0):
+                await self._fail_with(status)
+
+    async def _fail_with(self, status):
         resp = requests.Response()
-        resp.status_code = 503
+        resp.status_code = status
         resp.url = 'https://sheets.example/secret'
         session = MagicMock()
         session.get.return_value = resp
@@ -217,7 +226,7 @@ class TickCase(unittest.IsolatedAsyncioTestCase):
                 for _ in range(key_sheet.FAIL_ALERT):
                     await key_sheet.tick()
         self.assertEqual([r.levelname for r in logs.records][-1], 'ERROR')
-        self.assertIn('HTTPError 503', logs.output[-1])
+        self.assertIn(f'HTTPError {status}', logs.output[-1])
         self.assertNotIn('secret', ''.join(logs.output))
 
     async def test_연결_밖의_예외는_바로_ERROR이고_주소를_남기지_않음(self):
