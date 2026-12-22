@@ -1,7 +1,6 @@
 import asyncio
 import random
 import time
-from types import TracebackType
 from typing import Any, Dict, Optional, Tuple
 
 import aiohttp
@@ -29,148 +28,82 @@ class BSERAPIClient:
     CACHE_MAX_ENTRIES = 2000
 
     # 일회용 인스턴스 간 공유 캐시, self에 재할당하면 공유가 끊김
-    _nickname_cache: Dict[str, Dict[str, Any]] = {}
-    _mmr_cache: Dict[str, Dict[str, Any]] = {}
+    _nickname_cache: Dict[str, Tuple[Any, float]] = {}
+    _mmr_cache: Dict[str, Tuple[Any, float]] = {}
 
     def __init__(self, *, quiet: bool = False):
         # quiet는 점검으로 판정한 주기에 선수별 실패 로그를 DEBUG로 내림
         self.quiet = quiet
-        self.api_key = settings.BSER_API_KEY
         self.base_url = "https://open-api.bser.io/v1"
         self.session: Optional[aiohttp.ClientSession] = None
-        self.request_timeout = aiohttp.ClientTimeout(total=10)
-        self._headers = {
-            "x-api-key": self.api_key,
-            "Content-Type": "application/json"
-        }
 
     async def __aenter__(self):
-        await self.initialize_session()
+        self.session = aiohttp.ClientSession(
+            headers={"x-api-key": settings.BSER_API_KEY, "Content-Type": "application/json"},
+            timeout=aiohttp.ClientTimeout(total=10),
+        )
         return self
 
-    async def __aexit__(self, exc_type: Optional[type[BaseException]],
-                       exc_val: Optional[BaseException],
-                       exc_tb: Optional[TracebackType]) -> None:
-        await self.close_session()
+    async def __aexit__(self, *exc) -> None:
+        await self.session.close()
 
-    async def initialize_session(self) -> None:
-        if self.session is None:
-            self.session = aiohttp.ClientSession(headers=self._headers, timeout=self.request_timeout)
-        elif self.session.closed:
-            self.session = aiohttp.ClientSession(headers=self._headers, timeout=self.request_timeout)
+    @staticmethod
+    def _cache_get(cache: Dict[str, Tuple[Any, float]], key: str, ttl: float) -> Any:
+        entry = cache.get(key)
+        return entry[0] if entry and time.time() - entry[1] < ttl else None
 
-    async def close_session(self) -> None:
-        if self.session is not None:
-            await self.session.close()
-            self.session = None
-
-    def __del__(self) -> None:
-        if self.session is not None and not self.session.closed:
-            logger.warning("[API] 클라이언트가 적절히 종료되지 않음")
-    
-    def _get_cache_key(self, endpoint: str, params: Dict[str, Any] = None) -> str:
-        if params:
-            param_str = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
-            return f"{endpoint}?{param_str}"
-        return endpoint
-    
-    def _is_nickname_cache_valid(self, cache_entry: Dict[str, Any]) -> bool:
-        return time.time() - cache_entry.get('timestamp', 0) < self.NICKNAME_CACHE_TTL
-    
-    def _get_from_nickname_cache(self, cache_key: str) -> Optional[Any]:
-        if cache_key in self._nickname_cache:
-            cache_entry = self._nickname_cache[cache_key]
-            if self._is_nickname_cache_valid(cache_entry):
-                return cache_entry['data']
-            else:
-                del self._nickname_cache[cache_key]
-        return None
-    
     @classmethod
-    def _prune_expired(cls, cache: Dict[str, Dict[str, Any]], ttl: float) -> None:
-        if len(cache) <= cls.CACHE_MAX_ENTRIES:
-            return
+    def _cache_set(cls, cache: Dict[str, Tuple[Any, float]], key: str, value: Any, ttl: float) -> None:
         now = time.time()
-        for key in [k for k, v in cache.items() if now - v.get('timestamp', 0) >= ttl]:
-            del cache[key]
+        if len(cache) > cls.CACHE_MAX_ENTRIES:
+            for old in [k for k, (_, saved_at) in cache.items() if now - saved_at >= ttl]:
+                del cache[old]
+        cache[key] = (value, now)
 
-    def _set_nickname_cache(self, cache_key: str, data: Any) -> None:
-        self._prune_expired(self._nickname_cache, self.NICKNAME_CACHE_TTL)
-        self._nickname_cache[cache_key] = {
-            'data': data,
-            'timestamp': time.time()
-        }
-
-    async def _request(self, method: str, url: str, *, params: Dict[str, Any] = None) -> Optional[Dict[str, Any]]:
+    async def _request(self, url: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         """None은 조회 실패. 4xx 본문은 그대로 돌려줘 호출부가 code로 판단."""
-        if not self.session:
-            await self.initialize_session()
-
-        retries = 0
         rate_limited = 0
         wait_time = self.INITIAL_WAIT
         try:
-            while retries <= self.MAX_RETRIES:
+            for retries_left in range(self.MAX_RETRIES, -1, -1):
+                status = error = retry_after = None
                 try:
-                    async with self.session.request(method, url, params=params, timeout=self.request_timeout) as response:
+                    async with self.session.get(url, params=params) as response:
                         status = response.status
-
-                        if status == 429:
-                            if retries >= self.MAX_RETRIES:
-                                return None
-                            retry_after = response.headers.get('Retry-After')
-                            try:
-                                wait_time = float(retry_after) + 1 if retry_after else min(wait_time * 2, self.MAX_WAIT)
-                            except (ValueError, TypeError):
-                                wait_time = min(wait_time * 2, self.MAX_WAIT)
-                            rate_limited += 1
-                            retries += 1
-                            await asyncio.sleep(wait_time + random.random())
-                            continue
-
+                        retry_after = response.headers.get('Retry-After')
                         # 점검이나 장애 때 5xx 본문은 JSON이 아닌 HTML이라 본문보다 상태 코드를 먼저 확인
-                        if 500 <= status < 600:
-                            if retries < self.MAX_RETRIES:
-                                retries += 1
-                                await asyncio.sleep(wait_time + random.random())
-                                wait_time = min(wait_time * 2, self.MAX_WAIT)
-                                continue
-                            if log_once(f"api5xx:{status}", 600):
-                                logger.warning(f"[API] 서버 오류 {status}, 재시도 {self.MAX_RETRIES}회 후 실패")
-                            return None
+                        if status != 429 and status < 500:
+                            try:
+                                return await response.json(content_type=None)
+                            except ValueError:
+                                if log_once(f"api-nonjson:{status}", 600):
+                                    logger.warning(f"[API] JSON이 아닌 응답 - 상태: {status}")
+                                return None
+                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                    error = e
 
-                        try:
-                            return await response.json(content_type=None)
-                        except ValueError:
-                            if log_once(f"api-nonjson:{status}", 600):
-                                logger.warning(f"[API] JSON이 아닌 응답 - 상태: {status}")
-                            return None
-
-                except aiohttp.ClientError as e:
-                    if retries < self.MAX_RETRIES:
-                        retries += 1
-                        await asyncio.sleep(wait_time + random.random())
+                if not retries_left:
+                    break
+                if status == 429:
+                    rate_limited += 1
+                    try:
+                        wait_time = float(retry_after) + 1
+                    except (ValueError, TypeError):
                         wait_time = min(wait_time * 2, self.MAX_WAIT)
-                        continue
-                    logger.error(f"[API] HTTP 요청 실패 - URL: {url}: {e}", exc_info=True)
-                    return None
-                except asyncio.TimeoutError:
-                    if retries < self.MAX_RETRIES:
-                        retries += 1
-                        await asyncio.sleep(wait_time + random.random())
-                        wait_time = min(wait_time * 2, self.MAX_WAIT)
-                        continue
-                    logger.warning(f"[API] HTTP 타임아웃 - URL: {url}")
-                    return None
-
-            return None
+                await asyncio.sleep(wait_time + random.random())
+                if status != 429:
+                    wait_time = min(wait_time * 2, self.MAX_WAIT)
         finally:
             if rate_limited:
                 logger.info(f"[API] 429 재시도 {rate_limited}회")
 
-    def _set_mmr_cache(self, cache_key: str, mmr: float) -> None:
-        self._prune_expired(self._mmr_cache, self.MMR_CACHE_TTL)
-        self._mmr_cache[cache_key] = {'data': mmr, 'timestamp': time.time()}
+        if isinstance(error, aiohttp.ClientError):
+            logger.error(f"[API] HTTP 요청 실패 - URL: {url}: {error}", exc_info=error)
+        elif error:
+            logger.warning(f"[API] HTTP 타임아웃 - URL: {url}")
+        elif status != 429 and log_once(f"api5xx:{status}", 600):
+            logger.warning(f"[API] 서버 오류 {status}, 재시도 {self.MAX_RETRIES}회 후 실패")
+        return None
 
     def _warn_player(self, key: str, message: str) -> None:
         if self.quiet:
@@ -180,7 +113,7 @@ class BSERAPIClient:
 
     @classmethod
     def _forget_uid(cls, uid: str) -> None:
-        for key in [k for k, v in cls._nickname_cache.items() if v.get('data') == uid]:
+        for key in [k for k, (cached, _) in cls._nickname_cache.items() if cached == uid]:
             del cls._nickname_cache[key]
 
     async def rank_seasons(self) -> Tuple[int, Optional[int]]:
@@ -207,7 +140,7 @@ class BSERAPIClient:
             for season_id in seasons:
                 if season_id is None:
                     continue
-                top = await self._request("GET", f"{self.base_url}/rank/top/{season_id}/3/10")
+                top = await self._request(f"{self.base_url}/rank/top/{season_id}/3/10")
                 # 재시도까지 실패했으면 직전 시즌도 같으므로 다시 묻지 않음
                 if top is None:
                     break
@@ -218,7 +151,7 @@ class BSERAPIClient:
                 if log_once("maintenance-rank-empty", 600):
                     logger.info(f"[API] 랭킹 조회 실패, 점검으로 간주 - 시즌: {seasons}")
                 return True
-            probe = await self._request("GET", f"{self.base_url}/user/nickname",
+            probe = await self._request(f"{self.base_url}/user/nickname",
                                         params={"query": ranks[0]["nickname"]})
             return not probe or probe.get("code") != 200
         except Exception as e:
@@ -228,13 +161,11 @@ class BSERAPIClient:
     async def lookup_user_uid(self, user_nickname: str) -> Tuple[str, Optional[str]]:
         """반환: UID_FOUND, UID_NOT_FOUND, UID_ERROR 중 하나와 UID. 점검 중에는 캐시에 없는 닉네임이 모두 UID_NOT_FOUND."""
         # 닉네임 조회 API는 대소문자 구분
-        cache_key = self._get_cache_key("user/nickname", {"query": user_nickname})
-        cached_result = self._get_from_nickname_cache(cache_key)
-        if cached_result is not None:
-            return UID_FOUND, cached_result
+        cached = self._cache_get(self._nickname_cache, user_nickname, self.NICKNAME_CACHE_TTL)
+        if cached is not None:
+            return UID_FOUND, cached
 
-        url = f"{self.base_url}/user/nickname"
-        data = await self._request("GET", url, params={"query": user_nickname})
+        data = await self._request(f"{self.base_url}/user/nickname", params={"query": user_nickname})
         if not data:
             return UID_ERROR, None
 
@@ -243,7 +174,7 @@ class BSERAPIClient:
             user_data = data.get("user", {})
             uid = user_data.get("userId") or user_data.get("uid")
             if uid:
-                self._set_nickname_cache(cache_key, uid)
+                self._cache_set(self._nickname_cache, user_nickname, uid, self.NICKNAME_CACHE_TTL)
                 return UID_FOUND, uid
             logger.warning(f"[API] UID 필드를 찾을 수 없음 - 닉네임: '{user_nickname}'")
             return UID_ERROR, None
@@ -259,9 +190,14 @@ class BSERAPIClient:
         _, uid = await self.lookup_user_uid(user_nickname)
         return uid
 
-    async def get_user_rank(self, uid: str) -> Optional[Dict]:
+    async def get_user_mmr(self, uid: str) -> Optional[float]:
+        """0.0은 랭크 데이터 없음, None은 조회 실패."""
+        cached = self._cache_get(self._mmr_cache, uid, self.MMR_CACHE_TTL)
+        if cached is not None:
+            return cached
+
         season_id, _ = await self.rank_seasons()
-        data = await self._request("GET", f"{self.base_url}/rank/uid/{uid}/{season_id}/3")
+        data = await self._request(f"{self.base_url}/rank/uid/{uid}/{season_id}/3")
         if not data:
             return None
 
@@ -269,10 +205,11 @@ class BSERAPIClient:
         if code == 200:
             user_rank = data.get("userRank")
             # 랭크 시즌 기록이 없으면 API가 MMR 0으로 답함. 직전 시즌 MMR은 리셋 전 값이라 이번 시즌 값과 비교할 수 없음
-            if user_rank:
-                return {"userRank": user_rank}
-            logger.warning(f"[API] userRank 데이터 없음 - UID: {uid}")
-            return {"userRank": {"mmr": 0}}
+            if not user_rank:
+                logger.warning(f"[API] userRank 데이터 없음 - UID: {uid}")
+            mmr = user_rank.get("mmr", 0.0) if user_rank else 0.0
+            self._cache_set(self._mmr_cache, uid, mmr, self.MMR_CACHE_TTL)
+            return mmr
 
         if code == 403:
             # User Mismatch는 그 닉네임을 다른 계정이 쓰게 된 경우라 캐시된 UID를 버려야 다음 조회에서 새 UID를 받음
@@ -286,25 +223,3 @@ class BSERAPIClient:
             self._warn_player(f"rank-code:{uid}:{code}",
                               f"[API] 사용자 MMR 조회 API 응답 코드 오류 - UID: {uid}, 코드: {code}, 메시지: {data.get('message')}")
         return None
-
-    async def get_user_mmr(self, uid: str) -> Optional[float]:
-        """0.0은 랭크 데이터 없음, None은 조회 실패."""
-        cache_key = f"mmr:{uid}"
-        if cache_key in self._mmr_cache:
-            entry = self._mmr_cache[cache_key]
-            if time.time() - entry.get('timestamp', 0) < self.MMR_CACHE_TTL:
-                return entry['data']
-            else:
-                del self._mmr_cache[cache_key]
-
-        try:
-            rank_data = await self.get_user_rank(uid)
-            if rank_data is None:
-                return None
-            mmr = rank_data["userRank"].get("mmr", 0.0)
-            self._set_mmr_cache(cache_key, mmr)
-            return mmr
-
-        except Exception as e:
-            logger.error(f"[API] 사용자 MMR 조회 실패 - UID: {uid}: {e}", exc_info=True)
-            return None

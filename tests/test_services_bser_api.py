@@ -1,6 +1,9 @@
+import asyncio
 import json
 import unittest
 from unittest import mock
+
+import aiohttp
 
 from services import bser_api, holidays_api
 from services.bser_api import UID_ERROR, UID_FOUND, UID_NOT_FOUND, BSERAPIClient
@@ -26,18 +29,16 @@ class FakeResponse:
 
 
 class FakeSession:
-    closed = True
-
     def __init__(self, responses):
         self.responses = list(responses)
         self.urls = []
 
-    def request(self, method, url, params=None, timeout=None):
+    def get(self, url, params=None):
         self.urls.append(url)
-        return self.responses.pop(0)
-
-    async def close(self):
-        self.closed = True
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 def make_client(responses, *, quiet=False):
@@ -65,23 +66,45 @@ class RequestStatusTest(BSERTestCase):
             FakeResponse(502, raw='<html>Bad Gateway</html>'),
             FakeResponse(200, {'code': 200, 'ok': True}),
         ])
-        data = await client._request('GET', 'u')
+        data = await client._request('u')
         self.assertEqual(data, {'code': 200, 'ok': True})
         self.assertEqual(len(client.session.urls), 2)
 
     async def test_5xx_exhausted_returns_none(self):
         responses = [FakeResponse(503, raw='<html></html>') for _ in range(BSERAPIClient.MAX_RETRIES + 1)]
         client = make_client(responses)
-        self.assertIsNone(await client._request('GET', 'u'))
+        self.assertIsNone(await client._request('u'))
         self.assertEqual(client.session.responses, [])
+
+    async def test_connection_errors_are_retried_then_logged(self):
+        for error, level in ((aiohttp.ClientConnectionError(), 'ERROR'), (asyncio.TimeoutError(), 'WARNING')):
+            with self.subTest(level=level):
+                client = make_client([error, FakeResponse(200, {'code': 200})])
+                self.assertEqual(await client._request('u'), {'code': 200})
+
+                client = make_client([error] * (BSERAPIClient.MAX_RETRIES + 1))
+                with self.assertLogs('scrim-bot.bser_api') as logs:
+                    self.assertIsNone(await client._request('u'))
+                self.assertEqual([r.levelname for r in logs.records], [level])
+                self.assertEqual(client.session.responses, [])
+
+    async def test_backoff_doubles_and_follows_retry_after(self):
+        client = make_client([
+            FakeResponse(503), FakeResponse(503),
+            FakeResponse(429, headers={'Retry-After': '7'}), FakeResponse(429),
+            FakeResponse(200, {'code': 200}),
+        ])
+        with mock.patch.object(bser_api.random, 'random', return_value=0):
+            await client._request('u')
+        self.assertEqual([c.args[0] for c in bser_api.asyncio.sleep.await_args_list], [1, 2, 8, 16])
 
     async def test_non_json_body_returns_none(self):
         client = make_client([FakeResponse(200, raw='<html></html>')])
-        self.assertIsNone(await client._request('GET', 'u'))
+        self.assertIsNone(await client._request('u'))
 
     async def test_4xx_body_is_returned_for_code_check(self):
         client = make_client([FakeResponse(403, {'code': 403, 'message': 'User Mismatch'})])
-        self.assertEqual((await client._request('GET', 'u'))['code'], 403)
+        self.assertEqual((await client._request('u'))['code'], 403)
 
     async def test_429_retry_logs_count_at_info(self):
         client = make_client([
@@ -89,7 +112,7 @@ class RequestStatusTest(BSERTestCase):
             FakeResponse(200, {'code': 200}),
         ])
         with self.assertLogs('scrim-bot.bser_api', level='DEBUG') as logs:
-            await client._request('GET', 'u')
+            await client._request('u')
         self.assertEqual(logs.records[-1].levelname, 'INFO')
         self.assertIn('429 재시도 1회', logs.records[-1].getMessage())
         self.assertFalse([r for r in logs.records if r.levelname == 'WARNING'])
@@ -175,6 +198,13 @@ class UidLookupTest(BSERTestCase):
         self.assertEqual(len(client.session.urls), 1)
         self.assertIn('/rank/uid/uid-s/41/3', client.session.urls[0])
 
+    async def test_mmr_is_cached_for_one_minute(self):
+        client = make_client([FakeResponse(200, {'code': 200, 'userRank': {'mmr': mmr}}) for mmr in (7000, 7100)])
+        with mock.patch.object(bser_api.time, 'time', return_value=1000.0) as now:
+            for at, expected in ((1000.0, 7000), (1059.0, 7000), (1060.0, 7100)):
+                now.return_value = at
+                self.assertEqual(await client.get_user_mmr('uid-c'), expected)
+
     async def test_mmr_without_rank_season_record_is_zero(self):
         client = make_client([FakeResponse(200, {'code': 200, 'userRank': {'mmr': 0, 'rank': 0}})])
         self.assertEqual(await client.get_user_mmr('uid-p'), 0)
@@ -185,7 +215,6 @@ class UidLookupTest(BSERTestCase):
         with self.assertLogs('scrim-bot.bser_api', level='DEBUG') as logs:
             await client.get_user_uid('점검중닉')
         self.assertEqual({r.levelname for r in logs.records}, {'DEBUG'})
-
 
 
 if __name__ == '__main__':
