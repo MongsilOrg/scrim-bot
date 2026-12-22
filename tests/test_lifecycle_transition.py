@@ -3,6 +3,7 @@ import unittest
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from bot.manager import BotManager
 from config.settings import settings
 from models import scrim_orchestrator
 from models.team_data_manager import TeamDataManager
@@ -189,6 +190,16 @@ class SetupScrimDashboardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.scrim._daily_reset_task)
         await asyncio.sleep(0)
         self.assertTrue(self.scrim._daily_reset_task.done())
+
+
+class ManagerResetTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reset_keeps_instance_and_clears_group_images(self):
+        manager = BotManager()
+        tdm = manager._team_data_manager = MagicMock(reset_team_data=AsyncMock())
+        manager._team_processor = MagicMock(group_image_cache={'A:mmr': b'old'})
+        self.assertIs(await manager.reset_team_data_manager(), tdm)
+        tdm.reset_team_data.assert_awaited_once()
+        self.assertEqual(manager._team_processor.group_image_cache, {})
 
 
 class KeptTaskTest(unittest.IsolatedAsyncioTestCase):

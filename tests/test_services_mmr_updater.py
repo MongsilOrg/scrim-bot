@@ -60,6 +60,7 @@ class MmrMessageResendTest(unittest.IsolatedAsyncioTestCase):
         self.message.edit.side_effect = discord.NotFound(mock.MagicMock(status=404, reason='err'), 'x')
         await self._render()
 
+        self.channel.get_partial_message.assert_called_once_with(1)
         self.message.delete.assert_not_awaited()
         self.assertEqual(self.mgr.mmr_message_id, 2)
         self.mgr.save_backup.assert_called_once()

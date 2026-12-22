@@ -2,7 +2,7 @@ import asyncio
 import os
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -390,14 +390,30 @@ class BootstrapResumeTest(unittest.IsolatedAsyncioTestCase):
         mgr.start_background_tasks.assert_not_called()
 
     async def test_roster_button_is_registered_on_saved_message(self):
-        team = TeamData(name='팀', players=['a', 'b', 'c'], user_id='1')
-        manager = SimpleNamespace(groups=[[('팀', team, 100.0)]], group_message_ids={'A': 5})
+        groups = [[(name, TeamData(name=name, players=['a', 'b', 'c'], user_id='1'), 100.0)] for name in ('팀1', '팀2')]
+        manager = SimpleNamespace(groups=groups, group_message_ids={'A': 5, 'B': 6})
         client = discord.Client(intents=discord.Intents.none())
         with patch.object(client, 'add_view', wraps=client.add_view) as add_view:
             scrim_orchestrator.ScrimOrchestrator(manager).restore_group_roster_views(client)
-        [view] = client.persistent_views
-        self.assertEqual((view.group_letter, view.group_teams), ('A', manager.groups[0]))
-        add_view.assert_called_once_with(view, message_id=5)
+        registered = [(c.args[0].group_letter, c.args[0].group_teams, c.kwargs['message_id']) for c in add_view.call_args_list]
+        self.assertEqual(registered, [('A', groups[0], 5), ('B', groups[1], 6)])
+        self.assertEqual(len(client.persistent_views), 2)
+
+    async def test_waiting_loop_runs_assignment_at_deadline(self):
+        clock = [_kst(16, 59)]
+
+        async def sleep(seconds):
+            clock[0] += timedelta(seconds=seconds)
+            if clock[0] > _kst(18):
+                raise asyncio.CancelledError
+
+        orchestrator = scrim_orchestrator.ScrimOrchestrator(self._manager())
+        orchestrator.start_team_assignment = AsyncMock()
+        with patch.object(scrim_orchestrator, 'get_current_kst_time', side_effect=lambda: clock[0]), \
+                patch.object(scrim_orchestrator.asyncio, 'sleep', new=AsyncMock(side_effect=sleep)) as slept:
+            await orchestrator.check_and_auto_assign()
+        orchestrator.start_team_assignment.assert_awaited_once()
+        slept.assert_awaited_once_with(61)
 
 
 if __name__ == '__main__':
