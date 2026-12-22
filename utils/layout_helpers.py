@@ -96,7 +96,6 @@ def custom_view(
         for name, value in fields:
             children.append(TextDisplay(content=f"**{name}**\n{value}"))
 
-
     view = LayoutView()
     view.add_item(Container(*children, accent_colour=accent_color))
     return view
@@ -115,20 +114,13 @@ def is_interaction_expired(exc: BaseException) -> bool:
 async def send_response(
     interaction: discord.Interaction,
     view: LayoutView,
-    *,
-    ephemeral: bool = True,
-    files: list[discord.File] | None = None,
 ) -> discord.Message | None:
     try:
-        kwargs: dict = {"view": view, "ephemeral": ephemeral}
-        if files:
-            kwargs["files"] = files
-
         if not interaction.response.is_done():
-            await interaction.response.send_message(**kwargs)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return await interaction.original_response()
         else:
-            return await interaction.followup.send(**kwargs, wait=True)
+            return await interaction.followup.send(view=view, ephemeral=True, wait=True)
     except Exception as e:
         if is_interaction_expired(e):
             logger.warning("[레이아웃] 응답 전송 실패 - interaction 만료")
@@ -157,7 +149,7 @@ async def update_temp_message(temp_message: discord.Message, message: str, color
             view = warning_view(message)
         else:
             view = info_view(message)
-        await edit_to_layout(temp_message, view)
+        await temp_message.edit(view=view, embed=None, content=None)
     except Exception as e:
         logger.error(f"[레이아웃] 임시 메시지 업데이트 실패: {e}", exc_info=True)
 
@@ -197,37 +189,22 @@ async def upsert_persistent_message(
     return (await channel.send(view=view)).id
 
 
-async def edit_to_layout(
-    message: discord.Message,
-    view: LayoutView,
-    *,
-    files: list[discord.File] | None = None,
-) -> None:
-    try:
-        kwargs: dict = {"view": view, "embed": None, "content": None}
-        if files:
-            kwargs["attachments"] = files
-        await message.edit(**kwargs)
-    except Exception as e:
-        logger.error(f"[레이아웃] 메시지 편집 실패: {e}", exc_info=True)
-
-
 _button_cooldowns: dict = {}
 BUTTON_COOLDOWN_SECONDS = 1
 _COOLDOWN_CLEANUP_THRESHOLD = 100
 
 
-async def check_cooldown(interaction: discord.Interaction, cooldown_seconds: float = BUTTON_COOLDOWN_SECONDS) -> bool:
+async def check_cooldown(interaction: discord.Interaction) -> bool:
     """True면 쿨다운 중."""
     user_id = interaction.user.id
     now = time.monotonic()
     last_click = _button_cooldowns.get(user_id, 0)
-    if now - last_click < cooldown_seconds:
+    if now - last_click < BUTTON_COOLDOWN_SECONDS:
         await send_response(interaction, info_view("요청 처리 중입니다.\n잠시 기다려주세요.", title="대기"))
         return True
     _button_cooldowns[user_id] = now
     if len(_button_cooldowns) > _COOLDOWN_CLEANUP_THRESHOLD:
-        expired = [uid for uid, t in _button_cooldowns.items() if now - t > cooldown_seconds]
+        expired = [uid for uid, t in _button_cooldowns.items() if now - t > BUTTON_COOLDOWN_SECONDS]
         for uid in expired:
             del _button_cooldowns[uid]
     return False

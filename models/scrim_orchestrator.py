@@ -521,7 +521,7 @@ class ScrimOrchestrator:
 
                 await service.clear_channel_messages(channel)
                 if group:
-                    message = service.create_group_announcement_message(group_letter, group, info)
+                    message = service.create_group_announcement_message(group_letter, info)
                     await service.send_group_announcement_with_image(
                         channel, message, group, is_rest_day=is_rest_day, is_preseason=is_preseason,
                     )

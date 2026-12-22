@@ -200,7 +200,7 @@ class TeamInputView(LayoutView):
             await send_error_message(interaction, OPEN_INPUT_ERROR_MSG)
     
     async def cancel_team_callback(self, interaction: discord.Interaction) -> None:
-        if await check_cooldown(interaction, cooldown_seconds=1):
+        if await check_cooldown(interaction):
             return
         try:
             team_data_manager = BotManager.get_instance().get_team_data_manager()
@@ -431,7 +431,6 @@ class ConfirmView(TimeoutEditView):
         fields: list[tuple[str, str]] | None = None,
         confirm_label: str,
         accent_colour: Color,
-        confirm_emoji: Optional[str] = None,
         error_text: str,
         on_confirm,
     ):
@@ -446,7 +445,7 @@ class ConfirmView(TimeoutEditView):
                 children.append(TextDisplay(content=f"**{name}**\n{value}"))
         self.add_item(Container(*children, accent_colour=accent_colour))
 
-        self.confirm_button = Button(label=confirm_label, style=ButtonStyle.danger, emoji=confirm_emoji)
+        self.confirm_button = Button(label=confirm_label, style=ButtonStyle.danger)
         self.confirm_button.callback = self.confirm_callback
         self.add_item(ActionRow(self.confirm_button))
 
@@ -489,7 +488,6 @@ class ForceCancelSelectView(TimeoutEditView):
         ))
 
         sorted_names = sorted(teams.keys())
-        self.selects: list[Select] = []
         for start in range(0, len(sorted_names), _SELECT_OPTION_LIMIT):
             chunk = sorted_names[start:start + _SELECT_OPTION_LIMIT]
             options = [
@@ -502,7 +500,6 @@ class ForceCancelSelectView(TimeoutEditView):
             ]
             select = Select(placeholder="취소할 팀을 선택해주세요", options=options)
             select.callback = self.team_select_callback
-            self.selects.append(select)
             self.add_item(ActionRow(select))
 
     async def team_select_callback(self, interaction: discord.Interaction) -> None:

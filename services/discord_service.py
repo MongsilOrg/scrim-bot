@@ -168,7 +168,7 @@ class DiscordService:
                 return
 
             info = await asyncio.to_thread(get_server_info)
-            message = self.create_group_announcement_message(group_letter, group_teams, info)
+            message = self.create_group_announcement_message(group_letter, info)
             # dict 삽입 순서가 곧 팀 번호 순서
             teams_by_name = {team_name: team_data for team_name, team_data, _ in group_teams}
             img_io = await self._processor.generate_group_image(
@@ -470,7 +470,7 @@ class DiscordService:
         except Exception as e:
             logger.error(f"[Discord] 음성채널 이름 변경 실패: {e}", exc_info=True)
 
-    def create_group_announcement_message(self, group_letter: str, group: List[Tuple[str, "TeamData", float]], info: dict) -> str:
+    def create_group_announcement_message(self, group_letter: str, info: dict) -> str:
         current_time = get_current_kst_time()
         date_str = format_kr_date(current_time)
 

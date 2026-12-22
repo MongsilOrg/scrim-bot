@@ -5,7 +5,7 @@ from unittest import mock
 
 from config.settings import settings
 from models.team_data import TeamData
-from models.team_data_manager import TeamDataManager, format_korean_date
+from models.team_data_manager import TeamDataManager
 
 
 class DateAwareWarningManager:
@@ -53,13 +53,6 @@ class RestrictionScrimDateTest(unittest.TestCase):
         self.assertFalse(allowed)
         for name in ('하나', '둘', '셋'):
             self.assertIn(f'**{name}**', msg)
-
-
-class KoreanDateFormatTest(unittest.TestCase):
-    def test_format(self):
-        self.assertEqual(format_korean_date('2026-10-06'), '10월 6일 화요일')
-        self.assertEqual(format_korean_date('알 수 없음'), '알 수 없음')
-        self.assertEqual(format_korean_date(None), '')
 
 
 if __name__ == '__main__':

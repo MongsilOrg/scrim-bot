@@ -10,6 +10,7 @@ from config.logging_config import get_logger
 from config.settings import settings
 from services import labs_logs
 from utils.helpers import build_member_lookup, effective_scrim_date, get_current_kst_time
+from utils.layout_helpers import format_kr_date
 from utils.validators import member_name_keys, normalize_nickname_for_comparison, normalize_team_name
 
 from .team_data import TeamData
@@ -42,15 +43,6 @@ def set_dashboard_refresh_hook(hook: Optional[Callable[[], None]]) -> None:
 
 
 WEEKDAY_NAMES = ('월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일')
-
-
-def format_korean_date(value: Optional[str]) -> str:
-    """'2026-10-06'을 '10월 6일 화요일'로, 형식이 다르면 그대로."""
-    try:
-        parsed = datetime.strptime(value or '', '%Y-%m-%d')
-    except ValueError:
-        return value or ''
-    return f"{parsed.month}월 {parsed.day}일 {WEEKDAY_NAMES[parsed.weekday()]}"
 
 
 class TeamDataManager:
@@ -307,7 +299,7 @@ class TeamDataManager:
                 target_id, member, check_time
             )
             if restricted:
-                found.append((member, format_korean_date(restricted_until)))
+                found.append((member, format_kr_date(restricted_until)))
         return found
 
     def is_scrim_date_today(self, current_time: Optional[datetime] = None) -> bool:

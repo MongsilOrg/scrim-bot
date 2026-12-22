@@ -6,11 +6,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _parse_int(value: str, default: int = 0) -> int:
-    value = value.strip()
-    if not value:
-        return default
-    return int(value)
+def _parse_int(value: str) -> int:
+    return int(value.strip() or 0)
 
 
 def _parse_int_set(value: str) -> Set[int]:

@@ -38,7 +38,7 @@ class GroupImageMarksTest(unittest.TestCase):
     def test_marks_are_given_to_the_row_of_their_team_only(self):
         teams = [('알파', TeamData(name='알파', players=['a1'])), ('베타', TeamData(name='베타', players=['a1']))]
         html = ImageGenerator._create_mmr_html_template(
-            teams, '20:00', server_info={'is_tournament': False}, marks={'베타': {'sub': ['a1'], 'out': ['빠진선수']}},
+            teams, server_info={'is_tournament': False}, marks={'베타': {'sub': ['a1'], 'out': ['빠진선수']}},
         )
 
         self.assertEqual(html.count('<span class="joined">a1</span>'), 1)

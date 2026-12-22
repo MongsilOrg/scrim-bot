@@ -1,5 +1,7 @@
 import unittest
 
+import discord
+
 from models.team_data import TeamData
 
 
@@ -88,7 +90,7 @@ class ForceCancelSelectViewTest(unittest.TestCase):
 
         teams = self._teams(25)
         view = ForceCancelSelectView(parent_view=None, teams=teams)
-        self.assertEqual(len(view.selects), 1)
+        self.assertEqual(sum(isinstance(item, discord.ui.Select) for item in view.walk_children()), 1)
         self.assertEqual(len(_collect_select_values(view)), 25)
 
 

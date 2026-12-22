@@ -14,7 +14,6 @@ import imgkit
 
 from config.logging_config import get_logger
 from config.settings import settings
-from utils.helpers import get_current_kst_time
 
 logger = get_logger('image_generator')
 
@@ -43,7 +42,7 @@ def _load_template(name: str) -> str:
     with open(path, 'r', encoding='utf-8') as f:
         return f.read()
 
-def _render_html_to_image(html_str: str, width: int = 800, height: int = None) -> Optional[BytesIO]:
+def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
     try:
         if not os.path.exists(WKHTML_PATH):
             logger.error("[이미지생성] wkhtmltoimage를 찾을 수 없음", extra={"wkhtml_path": WKHTML_PATH})
@@ -52,7 +51,7 @@ def _render_html_to_image(html_str: str, width: int = 800, height: int = None) -
         config = imgkit.config(wkhtmltoimage=WKHTML_PATH)
 
         options = {
-            'width': width,
+            'width': 1000,
             # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
             'quality': 75,
             'format': 'png',
@@ -60,8 +59,6 @@ def _render_html_to_image(html_str: str, width: int = 800, height: int = None) -
             'enable-local-file-access': '',
             'quiet': '',
         }
-        if height:
-            options['height'] = height
 
         html_str = html_str.replace('<head>', '<head>' + _FONT_FACE_STYLE, 1)
         # 표준입력으로 넘기면 wkhtmltoimage가 /tmp/wktemp-*.html을 남기고 지우지 않음
@@ -109,19 +106,17 @@ class ImageGenerator:
             else:
                 ordered_teams = list(teams_data.items())
 
-            current_time = get_current_kst_time().strftime('%H:%M')
-
             html_str = ImageGenerator._create_mmr_html_template(
-                ordered_teams, current_time, unverified_teams, server_info=server_info, marks=marks,
+                ordered_teams, unverified_teams, server_info=server_info, marks=marks,
             )
-            return _render_html_to_image(html_str, width=1000)
+            return _render_html_to_image(html_str)
 
         except Exception as e:
             logger.error(f"[이미지생성] MMR 이미지 생성 실패: {e}", exc_info=True)
             return None
 
     @staticmethod
-    def _create_mmr_html_template(sorted_teams: list, current_time: str, unverified_teams: set = None,
+    def _create_mmr_html_template(sorted_teams: list, unverified_teams: set = None,
                                   server_info: dict = None, marks: dict = None) -> str:
         if server_info is None:
             server_info = get_server_info()

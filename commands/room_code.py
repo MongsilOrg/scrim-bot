@@ -112,13 +112,6 @@ class RoomCodeView(LayoutView):
         weather_options: list[str] | None = None,
     ):
         super().__init__(timeout=None)
-        self.round_number = round_number
-        self.cleaned_room_code = cleaned_room_code
-        self.weather_value = weather_value
-        self.round_start_str = round_start_str
-        self.role_mention = role_mention
-        self.group_letter = group_letter
-
         header = f"## {round_number}라운드"
         if role_mention:
             header += f"\n{role_mention}"

@@ -41,7 +41,7 @@ class FakeService:
     async def clear_channel_messages(self, channel):
         self.calls.append(('clear', channel.letter))
 
-    def create_group_announcement_message(self, letter, group, info):
+    def create_group_announcement_message(self, letter, info):
         return f"{letter} {info['operate']}"
 
     async def send_group_announcement_with_image(self, channel, message, group, is_rest_day=False, is_preseason=False):
