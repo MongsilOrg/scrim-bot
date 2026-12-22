@@ -132,7 +132,7 @@ class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
         interaction = mock.Mock()
         interaction.user.id = 7
         team = TeamData(name="알파팀", players=["가", "나", "다"], staff=["라"])
-        await pipeline.process_team_registration(interaction, team, mock.Mock(), submitter=mock.Mock())
+        await pipeline.process_team_registration(interaction, team, mock.Mock())
 
     async def test_failed_registration_is_kept_for_next_input(self):
         pipeline = self._patch_pipeline(passes=False)
@@ -175,12 +175,32 @@ class ModalGuidanceTest(unittest.IsolatedAsyncioTestCase):
     async def test_member_inputs_explain_name_rule(self):
         from commands.ui.modals import TeamModal
 
-        components = TeamModal(mock.Mock()).to_components()
+        components = TeamModal().to_components()
         labels = [c for c in components if c.get("type") == 18]
         self.assertEqual(len(labels), 2)
         for label in labels:
             self.assertIn("서버 별명, 게임 닉네임", label["description"])
             self.assertLessEqual(len(label["description"]), 100)
+
+    async def test_roster_change_passes_warning_choice(self):
+        from commands.ui import modals
+
+        original = TeamData(name="알파팀", players=["가", "나", "다"])
+        for is_roster_change, checked, typed, expected in (
+            (True, ["yes"], " 지각 ", (True, "지각")), (True, [], " ", (False, "대타")), (False, None, None, (False, "대타")),
+        ):
+            with self.subTest(is_roster_change=is_roster_change, checked=checked), \
+                    mock.patch.object(modals, "process_team_edit", mock.AsyncMock()) as edit:
+                modal = modals.TeamEditModal(mock.Mock(), ("알파팀", original, 0.0), is_roster_change=is_roster_change)
+                modal.team_name_input._value, modal.players_input._value, modal.staff_input._value = "알파팀", "가\n나\n다", ""
+                if is_roster_change:
+                    modal.warning_checkbox._values, modal.warning_reason_input._value = checked, typed
+                interaction = mock.AsyncMock()
+                interaction.response.is_done = mock.Mock(return_value=False)
+                await modal.on_submit(interaction)
+                sent = edit.await_args.kwargs
+                self.assertEqual((sent["apply_warning"], sent["warning_reason"]), expected)
+                self.assertEqual(sent["is_roster_change"], is_roster_change)
 
     async def test_registration_input_prefers_failed_draft(self):
         from commands import team_pipeline

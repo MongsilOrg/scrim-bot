@@ -36,9 +36,8 @@ def _member_input(*, required: bool, default: str) -> TextInput:
 
 
 class TeamModal(Modal):
-    def __init__(self, user: discord.Member, default_team_name: str = "", default_players: str = "", default_staff: str = ""):
+    def __init__(self, default_team_name: str = "", default_players: str = "", default_staff: str = ""):
         super().__init__(title="팀 신청")
-        self.user = user
 
         self.team_name_input = TextInput(
             label="팀명 3~12글자",
@@ -69,7 +68,7 @@ class TeamModal(Modal):
                 staff=_parse_member_lines(self.staff_input.value),
             )
 
-            await process_team_registration(interaction, team_data, temp_message, submitter=self.user)
+            await process_team_registration(interaction, team_data, temp_message)
 
         except discord.NotFound:
             logger.warning("[모달] 팀 등록 interaction 만료")
@@ -92,12 +91,11 @@ class TeamEditModal(Modal):
         super().__init__(title="팀 정보 수정")
         self.view = view
         self.is_roster_change = is_roster_change
-        self.original_team_name, self.original_team_data, self.original_mmr = team_data
+        self.original_team_name, self.original_team_data, _ = team_data
 
-        original_players = self.original_team_data.players
         source = draft or {
             "team_name": self.original_team_name,
-            "players": original_players,
+            "players": self.original_team_data.players,
             "staff": self.original_team_data.staff,
         }
 
@@ -142,20 +140,11 @@ class TeamEditModal(Modal):
 
             temp_message = await interaction.followup.send(view=processing_view("팀 정보를 확인하고 있습니다."), ephemeral=True, wait=True)
 
-            is_roster_change = self.is_roster_change
-
             new_team_data = TeamData(
                 name=self.team_name_input.value.strip(),
                 players=_parse_member_lines(self.players_input.value),
                 staff=_parse_member_lines(self.staff_input.value),
             )
-
-            apply_warning = bool(is_roster_change and self.warning_checkbox and self.warning_checkbox.values)
-            warning_reason = ""
-            if self.warning_reason_input and self.warning_reason_input.value:
-                warning_reason = self.warning_reason_input.value.strip()
-            if not warning_reason:
-                warning_reason = "대타"
 
             await process_team_edit(
                 interaction,
@@ -164,9 +153,9 @@ class TeamEditModal(Modal):
                 original_team_data=self.original_team_data,
                 new_team_data=new_team_data,
                 temp_message=temp_message,
-                is_roster_change=is_roster_change,
-                apply_warning=apply_warning,
-                warning_reason=warning_reason,
+                is_roster_change=self.is_roster_change,
+                apply_warning=bool(self.warning_checkbox and self.warning_checkbox.values),
+                warning_reason=(self.warning_reason_input.value.strip() if self.warning_reason_input else "") or "대타",
             )
 
         except discord.NotFound:

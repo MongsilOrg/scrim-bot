@@ -176,10 +176,6 @@ class TeamInputView(LayoutView):
             if user_team:
                 await self._show_team_edit_modal(interaction, user_team, team_data_manager)
             else:
-                default_team_name = ""
-                default_players = ""
-                default_staff = ""
-
                 # 방금 실패한 입력이 지난 신청 기록보다 우선
                 prefill = recall_failed_input(str(interaction.user.id))
                 if prefill is None:
@@ -187,16 +183,11 @@ class TeamInputView(LayoutView):
                         prefill = UserTeamCache().get(str(interaction.user.id))
                     except Exception as e:
                         logger.warning(f"[뷰] 캐시 조회 실패: {e}")
-                if prefill:
-                    default_team_name = prefill.get("team_name", "")
-                    default_players = "\n".join(prefill.get("players", []))
-                    default_staff = "\n".join(prefill.get("staff", []))
-
+                prefill = prefill or {}
                 modal = TeamModal(
-                    interaction.user,
-                    default_team_name=default_team_name,
-                    default_players=default_players,
-                    default_staff=default_staff,
+                    default_team_name=prefill.get("team_name", ""),
+                    default_players="\n".join(prefill.get("players", [])),
+                    default_staff="\n".join(prefill.get("staff", [])),
                 )
                 if not interaction.response.is_done():
                     await interaction.response.send_modal(modal)

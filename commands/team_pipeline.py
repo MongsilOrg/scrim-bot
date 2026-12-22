@@ -229,8 +229,6 @@ async def process_team_registration(
     interaction: discord.Interaction,
     team_data: TeamData,
     temp_message: discord.Message,
-    *,
-    submitter: discord.Member,
 ) -> None:
     team_name = team_data.name
     user_id = str(interaction.user.id)
@@ -245,8 +243,8 @@ async def process_team_registration(
         all_members = team_data.all_members
         has_test_account = any(team_processor.is_test_account(member) for member in all_members)
         if not has_test_account:
-            submitter_name = submitter.display_name
-            if not validate_discord_user_in_team(team_data, submitter):
+            submitter_name = interaction.user.display_name
+            if not validate_discord_user_in_team(team_data, interaction.user):
                 error_msg = (f"본인이 속한 팀만 신청할 수 있습니다.\n\n"
                              f"**지금 서버 별명**: {submitter_name}\n"
                              f"**입력한 닉네임**: {', '.join(all_members) if all_members else '없음'}\n\n"
