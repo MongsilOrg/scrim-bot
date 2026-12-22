@@ -6,6 +6,8 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import discord
+
 from config.settings import settings
 from models import scrim_orchestrator
 from models.team_data import TeamData
@@ -400,6 +402,23 @@ class BootstrapResumeTest(unittest.IsolatedAsyncioTestCase):
         mgr.restore_group_roster_views.assert_awaited_once()
         mgr.spawn_task.assert_not_called()
         mgr.start_background_tasks.assert_not_called()
+
+    async def test_roster_button_is_registered_when_discord_fails(self):
+        team = TeamData(name='팀', players=['a', 'b', 'c'], user_id='1')
+        manager = SimpleNamespace(
+            groups=[[('팀', team, 100.0)]], group_message_ids={'A': 5}, group_message_texts={'A': '공지'},
+        )
+        response = SimpleNamespace(status=503, reason='unavailable')
+        channel = SimpleNamespace(fetch_message=AsyncMock(
+            side_effect=discord.DiscordServerError(response, 'unavailable')))
+        client = discord.Client(intents=discord.Intents.none())
+        guild = SimpleNamespace(get_channel=lambda _: channel)
+        orchestrator = scrim_orchestrator.ScrimOrchestrator.__new__(scrim_orchestrator.ScrimOrchestrator)
+        orchestrator._manager = manager
+        with patch.object(client, 'get_guild', return_value=guild), \
+                patch.object(settings, 'GROUP_CHANNEL_IDS', GROUP_CHANNELS):
+            await orchestrator.restore_group_roster_views(client)
+        self.assertEqual([view.group_letter for view in client.persistent_views], ['A'])
 
 
 if __name__ == '__main__':

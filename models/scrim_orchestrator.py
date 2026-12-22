@@ -6,7 +6,7 @@ import discord
 
 from bot.manager import BotManager
 from commands.ui.roster_views import GroupRosterView
-from utils.layout_helpers import custom_view, format_kr_date, warning_view
+from utils.layout_helpers import DISCORD_ERRORS, custom_view, format_kr_date, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from services import alerts, labs_api
@@ -562,12 +562,6 @@ class ScrimOrchestrator:
                     logger.warning(f"[복구] {group_letter}조 채널을 찾을 수 없음")
                     continue
 
-                try:
-                    message = await channel.fetch_message(message_id)
-                except discord.NotFound:
-                    logger.warning(f"[복구] {group_letter}조 메시지를 찾을 수 없음 - 메시지 ID: {message_id}")
-                    continue
-
                 group_index = ord(group_letter) - ord('A')
                 if group_index < 0 or group_index >= len(mgr.groups):
                     continue
@@ -579,7 +573,15 @@ class ScrimOrchestrator:
                     group_letter, group_teams,
                     message_text=saved_text, has_image=True,
                 )
-                await message.edit(view=roster_view)
+                try:
+                    message = await channel.fetch_message(message_id)
+                    await message.edit(view=roster_view)
+                except discord.NotFound:
+                    logger.warning(f"[복구] {group_letter}조 메시지를 찾을 수 없음 - 메시지 ID: {message_id}")
+                    continue
+                except DISCORD_ERRORS as e:
+                    logger.warning(f"[복구] {group_letter}조 메시지를 고치지 못해 버튼만 등록: {e}")
+                    client.add_view(roster_view, message_id=message_id)
                 restored += 1
                 logger.info(f"[복구] {group_letter}조 GroupRosterView 재등록 완료")
 
