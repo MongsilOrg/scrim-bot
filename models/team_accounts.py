@@ -27,15 +27,17 @@ def account_ids(team: TeamData, names: Optional[Iterable[str]] = None) -> Set[st
     return {user_id for key in keys for user_id in team.accounts.get(key, ())}
 
 
-def carry(new_team: TeamData, previous: Iterable[TeamData], guild: Optional[discord.Guild]) -> None:
-    """명단에 남은 이름은 앞서 저장한 계정을 그대로 씀. 그 계정이 이름을 바꿨으면 다시 찾음"""
+def carry(new_team: TeamData, previous: Iterable[TeamData], guild: Optional[discord.Guild] = None) -> None:
+    """명단에 남은 이름은 앞서 저장한 계정을 그대로 씀. guild를 주면 지금도 그 이름을 쓰는 계정만"""
     for name in new_team.all_members:
         key = normalize_nickname_for_comparison(name)
         if key in new_team.accounts:
             continue
         for team in previous:
-            members = [guild.get_member(int(user_id)) if guild else None for user_id in team.accounts.get(key, ())]
-            kept = [str(member.id) for member in members if member and key in member_name_keys(member)]
+            kept = list(team.accounts.get(key, ()))
+            if guild:
+                members = map(guild.get_member, map(int, kept))
+                kept = [str(member.id) for member in members if member and key in member_name_keys(member)]
             if kept:
                 new_team.accounts[key] = kept
                 break
