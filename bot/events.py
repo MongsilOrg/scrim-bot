@@ -9,7 +9,7 @@ from commands.room_code import get_round_number
 from commands.schedule import setup_schedule_dashboard
 from commands.ticket_cleanup import setup_ticket_cleanup
 from commands.scrim import setup_scrim_dashboard
-from utils.layout_helpers import error_view, send_response, warning_view
+from utils.layout_helpers import DISCORD_ERRORS, error_view, send_response, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from services import alerts, key_sheet, labs_api, labs_ops
@@ -152,7 +152,7 @@ async def on_message(message: discord.Message) -> None:
     if isinstance(message.author, discord.Member) and is_admin(message.author):
         try:
             played = await get_round_number(message.channel) - 1
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"[이벤트] 라운드 확인 실패, 1라운드로 기록: {e}")
             played = 1
         operator_log.record(message.author, group_letter, max(1, played), 'csv')

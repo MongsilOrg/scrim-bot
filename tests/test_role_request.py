@@ -7,6 +7,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import discord
 
 from commands import role_request
@@ -678,6 +679,18 @@ class DecisionTest(StoreCase):
 
         self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.CLOSED_TEXT}")
         self.sub.add_roles.assert_not_awaited()
+
+    async def test_role_and_sanction_are_given_even_if_the_connection_drops(self):
+        role_requests.add(500, _request())
+        interaction = self._click()
+        interaction.response.edit_message = AsyncMock(side_effect=aiohttp.ClientConnectionError())
+        interaction.message.edit = AsyncMock(side_effect=TimeoutError())
+        self.sub.add_roles.side_effect = aiohttp.ClientConnectionError()
+
+        await role_request._decide(interaction, role_request.APPROVE)
+
+        self.warnings.assert_awaited_once()
+        self.assertIn("조 역할을 부여하지 못했습니다.", _text(self.alert.await_args.args[1]))
 
     async def test_role_and_sanction_are_given_even_if_the_card_response_fails(self):
         role_requests.add(500, _request())

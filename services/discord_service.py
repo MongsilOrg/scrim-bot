@@ -6,7 +6,7 @@ import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
 
 from commands.ui.roster_views import GroupRosterView, build_rest_day_guide_view
-from utils.layout_helpers import error_view, format_kr_date
+from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests
@@ -207,7 +207,7 @@ class DiscordService:
             try:
                 await coro_factory()
                 return
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 if retry == retries - 1:
                     logger.error(f"{error_message}: {e}", exc_info=True)
                 else:
@@ -397,7 +397,7 @@ class DiscordService:
         except discord.Forbidden:
             logger.error(f"[Discord] 음성채널 이름 변경 권한 없음 - {context}, 채널: {voice_channel.name}")
             return False
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.error(f"[Discord] 음성채널 이름 변경 실패 - {context}, 채널: {voice_channel.name}: {e}", exc_info=True)
             return False
 

@@ -9,7 +9,7 @@ from bot.manager import BotManager
 from config.logging_config import get_logger
 from config.settings import settings
 from utils.helpers import get_current_kst_time
-from utils.layout_helpers import warning_view
+from utils.layout_helpers import is_temporary, warning_view
 
 from services import alerts
 from services.bser_api import UID_ERROR, UID_NOT_FOUND, BSERAPIClient
@@ -90,7 +90,7 @@ class MmrUpdater:
             if not mgr.mmr_message and mgr.mmr_message_id:
                 try:
                     mgr.mmr_message = await channel.fetch_message(mgr.mmr_message_id)
-                except (discord.NotFound, discord.HTTPException):
+                except discord.NotFound:
                     mgr.mmr_message = None
                     mgr.mmr_message_id = None
 
@@ -108,6 +108,8 @@ class MmrUpdater:
                     mgr.mmr_message = None
                     mgr.mmr_message_id = None
                 except discord.HTTPException as e:
+                    if is_temporary(e):
+                        raise
                     logger.warning(f"[MMR메시지] 편집 실패 - 재시도: {e}")
                     try:
                         await mgr.mmr_message.delete()

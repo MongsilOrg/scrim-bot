@@ -14,32 +14,51 @@ SERVER_INFO = {'operate': 'Live 서버', 'is_tournament': False}
 
 
 class MmrMessageResendTest(unittest.IsolatedAsyncioTestCase):
-    async def test_resend_after_failed_edit_keeps_image(self):
-        async def failing_edit(**kwargs):
-            kwargs['attachments'][0].fp.read()
-            raise discord.HTTPException(mock.MagicMock(status=500, reason='err'), 'edit failed')
-
-        old_message = mock.MagicMock()
-        old_message.edit = mock.AsyncMock(side_effect=failing_edit)
-        old_message.delete = mock.AsyncMock()
-        mgr = SimpleNamespace(
+    def setUp(self):
+        self.message = mock.MagicMock(edit=mock.AsyncMock(), delete=mock.AsyncMock())
+        self.mgr = SimpleNamespace(
             is_team_assignment_started=False, teams={}, unverified_teams=set(),
             _last_success_time='12:00', is_maintenance=False,
-            mmr_message=old_message, mmr_message_id=1, _mmr_dirty=True,
+            mmr_message=self.message, mmr_message_id=1, _mmr_dirty=True,
             save_backup=mock.MagicMock(),
         )
-        channel = mock.MagicMock()
-        channel.send = mock.AsyncMock(return_value=SimpleNamespace(id=2))
+        self.channel = mock.MagicMock()
+        self.channel.send = mock.AsyncMock(return_value=SimpleNamespace(id=2))
 
+    async def _render(self):
         with mock.patch.object(mmr_updater, 'get_server_info', return_value=SERVER_INFO), \
              mock.patch.object(mmr_updater, 'BotManager'), \
              mock.patch.object(mmr_updater.ImageGenerator, 'generate_mmr_image_async',
                                mock.AsyncMock(return_value=io.BytesIO(b'png-bytes'))):
-            await MmrUpdater(mgr)._render_mmr_message(channel, 0)
+            await MmrUpdater(self.mgr)._render_mmr_message(self.channel, 0)
 
-        sent_file = channel.send.await_args.kwargs['file']
+    async def test_resend_after_rejected_edit_keeps_image(self):
+        async def failing_edit(**kwargs):
+            kwargs['attachments'][0].fp.read()
+            raise discord.HTTPException(mock.MagicMock(status=400, reason='err'), 'edit failed')
+
+        self.message.edit.side_effect = failing_edit
+        await self._render()
+
+        sent_file = self.channel.send.await_args.kwargs['file']
         self.assertEqual(sent_file.fp.read(), b'png-bytes')
-        self.assertEqual(mgr.mmr_message_id, 2)
+        self.assertEqual(self.mgr.mmr_message_id, 2)
+
+    async def test_temporary_failure_keeps_message_for_next_cycle(self):
+        error = discord.DiscordServerError(mock.MagicMock(status=503, reason='err'), 'x')
+        self.message.edit.side_effect = error
+        with self.assertRaises(discord.DiscordServerError):
+            await self._render()
+
+        self.mgr.mmr_message = None
+        self.channel.fetch_message = mock.AsyncMock(side_effect=error)
+        with self.assertRaises(discord.DiscordServerError):
+            await self._render()
+
+        self.message.delete.assert_not_awaited()
+        self.channel.send.assert_not_awaited()
+        self.assertEqual(self.mgr.mmr_message_id, 1)
+        self.assertTrue(self.mgr._mmr_dirty)
 
 
 class FakeAPI:

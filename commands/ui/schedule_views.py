@@ -16,7 +16,7 @@ from models.schedule_manager import ACTIVE_DAYS, EXCLUDED_USER_IDS, WEEKDAYS
 from services.holidays_api import get_rest_day_info
 from utils import operator_log
 from utils.layout_helpers import (
-    check_cooldown,
+    DISCORD_ERRORS, check_cooldown,
     error_view, info_view, success_view, warning_view,
     permission_error_view,
     send_response,
@@ -177,7 +177,7 @@ async def delete_old_reminders(channel, schedule_mgr) -> None:
             await channel.get_partial_message(message_id).delete()
         except discord.NotFound:
             pass
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"[일정] 지난 미응답 알림 삭제 실패 - 메시지 ID: {message_id}: {e}")
             failed.append(message_id)
     schedule_mgr.reminder_message_ids = failed
@@ -196,7 +196,7 @@ async def _update_reminders(channel, schedule_mgr, missing: List[str]) -> None:
             )
         except discord.NotFound:
             pass
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             failed = True
             logger.warning(f"[일정] 미응답 알림 편집 실패 - 메시지 ID: {message_id}: {e}")
     # 편집이 실패하면 다음 갱신 때 다시 시도

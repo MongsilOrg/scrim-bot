@@ -22,7 +22,7 @@ from models.team_data import TeamData
 from services import alerts
 from utils.helpers import get_current_kst_time, is_admin
 from utils.layout_helpers import (
-    error_view, info_view, permission_error_view, send_response, upsert_persistent_message,
+    DISCORD_ERRORS, error_view, info_view, permission_error_view, send_response, upsert_persistent_message,
 )
 from utils.validators import member_name_keys, normalize_nickname_for_comparison
 
@@ -388,7 +388,7 @@ async def _submit(interaction: discord.Interaction, request: dict, *, roster_sta
     try:
         # 신청 카드가 채널에 올라오므로 신청자에게 따로 답하지 않음. 앞 신청을 기다리다 응답 기한을 넘기지 않게 먼저 응답
         await interaction.response.defer()
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"[권한신청] 신청 응답 실패: {e}")
         return
     # 같은 사람의 신청 두 건이 함께 올라와 둘 다 승인되면 제재가 두 번 부여됨
@@ -413,7 +413,7 @@ async def _submit(interaction: discord.Interaction, request: dict, *, roster_sta
                     everyone=False, roles=False, users=[discord.Object(id=uid) for uid in operators],
                 ),
             )
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.error(f"[권한신청] 신청 게시 실패: {e}", exc_info=True)
             await send_response(interaction, error_view("신청을 올리지 못했습니다.\n다시 신청해주세요."))
             return
@@ -505,7 +505,7 @@ async def _decide(interaction: discord.Interaction, action: str, note: str = '')
         # 앞선 승인을 기다리는 동안 응답 기한 3초가 지남
         try:
             await interaction.response.defer()
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"[권한신청] 응답 미루기 실패: {e}")
     async with lock:
         await _close(interaction, action, note)
@@ -577,12 +577,12 @@ async def _update_card(interaction: discord.Interaction, request: dict) -> None:
             await interaction.edit_original_response(view=view, allowed_mentions=discord.AllowedMentions.none())
         else:
             await interaction.response.edit_message(view=view, allowed_mentions=discord.AllowedMentions.none())
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         # 이미 승인으로 기록했으므로 응답이 실패해도 역할과 제재는 이어서 처리
         logger.warning(f"[권한신청] 카드 응답 실패, 메시지를 직접 고침: {e}")
         try:
             await interaction.message.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.error(f"[권한신청] 카드 수정 실패: {e}")
 
 
@@ -597,7 +597,7 @@ async def _grant_roles(guild: discord.Guild, request: dict) -> List[int]:
             continue
         try:
             await target.add_roles(role, reason="권한 신청 승인")
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.error(f"[권한신청] 역할 부여 실패 - 대상: {user_id}, 오류: {e}")
             failed.append(user_id)
     return failed
@@ -609,14 +609,14 @@ async def move_panel(channel: discord.abc.Messageable) -> None:
         old_id = role_requests.panel_id()
         try:
             message = await channel.send(view=panel_view())
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.error(f"[권한신청] 신청 버튼 게시 실패: {e}")
             return
         role_requests.set_panel_id(message.id)
         if old_id:
             try:
                 await channel.get_partial_message(old_id).delete()
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"[권한신청] 앞선 신청 버튼 삭제 실패: {e}")
 
 

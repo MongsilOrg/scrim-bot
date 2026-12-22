@@ -6,7 +6,7 @@ import discord
 from bot.client import ScrimBot
 from config.logging_config import get_logger
 from config.settings import settings
-from utils.layout_helpers import warning_view
+from utils.layout_helpers import DISCORD_ERRORS, warning_view
 
 logger = get_logger('ticket')
 
@@ -75,7 +75,7 @@ async def cleanup_tickets(client: ScrimBot) -> None:
                     allowed_mentions=discord.AllowedMentions(users=True),
                 )
                 logger.info(f"[티켓] {channel.name} 삭제 예고")
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"[티켓] {channel.name} 정리 실패: {e}")
         await asyncio.sleep(1)
 

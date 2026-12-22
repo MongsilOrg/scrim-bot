@@ -7,6 +7,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import discord
 
 from commands import operator_pick
@@ -467,6 +468,18 @@ class PickFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(reserve, self.mgr.pick["targets"])
         self.assertEqual(self.mgr.pick["notice_ids"], [102])
         self.assertTrue(self.sent[1]["allowed_mentions"].users)
+
+    async def test_failed_response_still_updates_and_notifies(self):
+        await operator_pick.post_pick(self.client, self.guild, ["A", "B"])
+        target = self.mgr.pick["targets"][0]
+        interaction = self._interaction(int(target), 101)
+        interaction.response.edit_message.side_effect = aiohttp.ClientConnectionError()
+        interaction.message.edit = AsyncMock()
+
+        await operator_pick._handle(interaction, operator_pick.DECLINE)
+
+        interaction.message.edit.assert_awaited_once()
+        self.assertEqual(self.mgr.pick["notice_ids"], [102])
 
     async def test_reserve_pick_notifies_the_operator_moved_to_reserves(self):
         await operator_pick.post_pick(self.client, self.guild, ["A", "B"])

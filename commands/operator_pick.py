@@ -17,7 +17,7 @@ from models.schedule_manager import ACTIVE_DAYS, PICK_CLOSE_HOUR
 from services import holidays_api, labs_api
 from utils import operator_log
 from utils.helpers import get_current_kst_time, is_admin
-from utils.layout_helpers import error_view, info_view, permission_error_view, send_response
+from utils.layout_helpers import DISCORD_ERRORS, error_view, info_view, permission_error_view, send_response
 
 logger = get_logger('operator_pick')
 
@@ -87,7 +87,7 @@ async def _notify(channel, schedule_mgr, text: str, title: str) -> None:
             view=info_view(text, title=title),
             allowed_mentions=discord.AllowedMentions(users=True),
         )
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"[조 고르기] 알림 전송 실패: {e}")
         return
     schedule_mgr.pick['notice_ids'].append(message.id)
@@ -143,7 +143,16 @@ async def _handle(interaction: discord.Interaction, key: str) -> None:
             notice = f"{_mentions(result['promoted'])}\n{PROMOTED_TEXT}"
         logger.info(f"[조 고르기] {key}조 {'취소' if status == 'cancelled' else '선택'} - {member.display_name}")
 
-    await interaction.response.edit_message(view=pick_view(guild, schedule_mgr))
+    view = pick_view(guild, schedule_mgr)
+    try:
+        await interaction.response.edit_message(view=view)
+    except DISCORD_ERRORS as e:
+        # 선택은 이미 저장했으므로 응답이 실패해도 표시와 알림은 이어서 처리
+        logger.warning(f"[조 고르기] 응답 실패, 메시지를 직접 고침: {e}")
+        try:
+            await interaction.message.edit(view=view)
+        except DISCORD_ERRORS as e:
+            logger.error(f"[조 고르기] 메시지 수정 실패: {e}")
     if notice:
         await _notify(interaction.channel, schedule_mgr, notice, title)
 
@@ -158,7 +167,7 @@ async def _delete_messages(channel, pick: Optional[dict]) -> None:
             await channel.get_partial_message(message_id).delete()
         except discord.NotFound:
             pass
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"[조 고르기] 지난 메시지 삭제 실패 - 메시지 ID: {message_id}: {e}")
     pick['message_id'] = None
     pick['notice_ids'] = []
@@ -269,7 +278,7 @@ async def close_pick(client: discord.Client) -> None:
     assigned = schedule_mgr.close_pick()
     try:
         await channel.get_partial_message(pick['message_id']).edit(view=pick_view(guild, schedule_mgr))
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"[조 고르기] 마감 표시 실패: {e}")
     if assigned:
         lines = [f"<@{uid}> {letter}조" for uid, letter in assigned]

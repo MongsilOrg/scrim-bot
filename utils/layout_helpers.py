@@ -169,7 +169,7 @@ async def send_error_message(interaction: discord.Interaction, message: str) -> 
     await send_response(interaction, error_view(message))
 
 
-def _is_temporary(exc: discord.HTTPException) -> bool:
+def is_temporary(exc: discord.HTTPException) -> bool:
     return exc.status >= 500 or exc.status == 429
 
 
@@ -187,7 +187,7 @@ async def upsert_persistent_message(
         except discord.NotFound:
             pass
         except discord.HTTPException as e:
-            if _is_temporary(e):
+            if is_temporary(e):
                 raise
             logger.warning(f"[레이아웃] 상시 메시지 편집 실패 - 재생성: {e}")
             try:
