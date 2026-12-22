@@ -173,6 +173,7 @@ class SetupScrimDashboardTest(unittest.IsolatedAsyncioTestCase):
         client.get_guild.return_value = None
         loop_coro = await self._setup(client)
         loop_coro.assert_awaited_once()
+        self.assertTrue(client.add_view.call_args.args[0].is_persistent())
         client.get_guild.assert_called_once_with(settings.GUILD_ID)
 
     async def test_loop_starts_when_dashboard_refresh_fails(self):

@@ -10,7 +10,7 @@ from config.settings import settings
 from utils.layout_helpers import (
     check_cooldown,
     custom_view, error_view, success_view, info_view,
-    timeout_view, permission_error_view,
+    TimeoutEditView, permission_error_view,
     send_response,
     send_error_message,
     format_kr_date,
@@ -435,20 +435,7 @@ class TeamInputView(LayoutView):
             return error_view("강제 취소 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
 
 
-class _TimeoutEditView(LayoutView):
-    def __init__(self, *, timeout: float = 180):
-        super().__init__(timeout=timeout)
-        self.message: Optional[discord.Message] = None
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=timeout_view(), embed=None, content=None)
-            except Exception:
-                pass
-
-
-class ConfirmView(_TimeoutEditView):
+class ConfirmView(TimeoutEditView):
     def __init__(
         self,
         *,
@@ -504,7 +491,7 @@ class ConfirmView(_TimeoutEditView):
 _SELECT_OPTION_LIMIT = 25  # Discord Select 옵션 상한
 
 
-class ForceCancelSelectView(_TimeoutEditView):
+class ForceCancelSelectView(TimeoutEditView):
     def __init__(self, parent_view: Optional['TeamInputView'], teams: Dict[str, 'TeamData']):
         super().__init__()
         self.parent_view = parent_view

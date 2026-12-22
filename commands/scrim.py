@@ -12,7 +12,7 @@ from models.scrim_orchestrator import (
     is_scrim_expired,
     transition_to_next_scrim,
 )
-from models.team_data_manager import set_dashboard_refresh_hook
+from models.team_data_manager import WEEKDAY_NAMES, set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
 from utils.helpers import get_current_kst_time, get_next_scrim_date, resolve_scrim_date
 from utils.layout_helpers import upsert_persistent_message
@@ -76,7 +76,7 @@ async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
     view = TeamInputView(
         scrim_day=scrim_day,
         scrim_month=scrim_month,
-        scrim_weekday=date_info['weekday_name'],
+        scrim_weekday=WEEKDAY_NAMES[scrim_date.weekday()] if scrim_date else date_info['weekday_name'],
         is_rest_day=scrim_is_rest_day,
         phase=team_data_manager.registration_phase(),
         team_count=len(team_data_manager.teams),
@@ -120,6 +120,8 @@ async def setup_scrim_dashboard(client: ScrimBot) -> None:
     global _daily_reset_task
 
     set_dashboard_refresh_hook(request_dashboard_refresh)
+    # 갱신이 실패해도 이미 올라간 대시보드의 버튼이 동작하도록 먼저 등록
+    client.add_view(TeamInputView(scrim_day=1, scrim_month=1, scrim_weekday=WEEKDAY_NAMES[0]))
     try:
         await _sync_scrim_dashboard(client)
     finally:

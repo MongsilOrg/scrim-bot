@@ -1,6 +1,7 @@
 import time
 from datetime import date, datetime
 
+import aiohttp
 import discord
 from discord.ui import (
     Container,
@@ -104,6 +105,9 @@ def custom_view(
     return view
 
 
+# discord.py가 연결 끊김을 HTTPException으로 감싸지 않아 함께 처리할 예외 목록
+DISCORD_ERRORS = (discord.HTTPException, aiohttp.ClientError, OSError)
+
 RESPONSE_FAILED_TEXT = "화면을 표시하지 못했습니다.\n다시 시도해주세요."
 
 
@@ -138,13 +142,9 @@ async def send_response(
             logger.error(f"[레이아웃] 응답 전송 실패: {e}", exc_info=True)
         try:
             if not interaction.response.is_done():
-                await interaction.response.send_message(
-                    RESPONSE_FAILED_TEXT, ephemeral=True
-                )
+                await interaction.response.send_message(view=error_view(RESPONSE_FAILED_TEXT), ephemeral=True)
             else:
-                await interaction.followup.send(
-                    RESPONSE_FAILED_TEXT, ephemeral=True
-                )
+                await interaction.followup.send(view=error_view(RESPONSE_FAILED_TEXT), ephemeral=True)
         except Exception as e:
             logger.warning(f"[레이아웃] 오류 안내 전송 실패: {e}")
         return None
@@ -166,57 +166,38 @@ async def update_temp_message(temp_message: discord.Message, message: str, color
 
 
 async def send_error_message(interaction: discord.Interaction, message: str) -> None:
-    try:
-        await send_response(interaction, error_view(message))
-    except Exception as e:
-        logger.error(f"[레이아웃] 에러 메시지 전송 실패: {e}", exc_info=True)
-        try:
-            if not interaction.response.is_done():
-                await interaction.response.send_message(f"오류: {message}", ephemeral=True)
-            else:
-                await interaction.followup.send(f"오류: {message}", ephemeral=True)
-        except Exception as e:
-            logger.warning(f"[레이아웃] 오류 안내 전송 실패: {e}")
+    await send_response(interaction, error_view(message))
+
+
+def _is_temporary(exc: discord.HTTPException) -> bool:
+    return exc.status >= 500 or exc.status == 429
 
 
 async def upsert_persistent_message(
     channel: discord.abc.Messageable,
     message_id: int | None,
     view: LayoutView,
-    *,
-    files: list[discord.File] | None = None,
 ) -> int:
-    """편집 실패 후 옛 메시지를 지우지 않으면 상시 메시지가 둘로 남음."""
-    old_message: discord.Message | None = None
+    """일시적인 실패는 그대로 올림. 이때 새로 게시하면 상시 메시지가 둘로 남음."""
     if message_id:
+        message = channel.get_partial_message(message_id)
         try:
-            old_message = await channel.fetch_message(message_id)
-        except (discord.NotFound, discord.HTTPException):
-            old_message = None
-
-    if old_message:
-        edit_kwargs: dict = {"view": view, "content": None, "embed": None}
-        if files:
-            edit_kwargs["attachments"] = files
-        try:
-            await old_message.edit(**edit_kwargs)
-            return old_message.id
+            await message.edit(view=view, content=None, embed=None)
+            return message_id
         except discord.NotFound:
             pass
         except discord.HTTPException as e:
+            if _is_temporary(e):
+                raise
             logger.warning(f"[레이아웃] 상시 메시지 편집 실패 - 재생성: {e}")
             try:
-                await old_message.delete()
+                await message.delete()
             except discord.NotFound:
                 pass
-            except Exception as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"[레이아웃] 기존 상시 메시지 삭제 실패: {e}")
 
-    send_kwargs: dict = {"view": view}
-    if files:
-        send_kwargs["files"] = files
-    new_message = await channel.send(**send_kwargs)
-    return new_message.id
+    return (await channel.send(view=view)).id
 
 
 async def edit_to_layout(

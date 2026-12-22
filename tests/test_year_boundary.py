@@ -133,11 +133,26 @@ class DashboardAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
                 patch.object(scrim, 'get_current_kst_time', return_value=now), \
                 patch.object(scrim, 'get_next_scrim_date', return_value=get_next_scrim_date(now)), \
                 patch.object(scrim, 'get_rest_day_info', new=rest_day), \
-                patch.object(scrim, 'TeamInputView'), \
+                patch.object(scrim, 'TeamInputView') as view, \
                 patch.object(scrim, 'upsert_persistent_message', new=AsyncMock(return_value=5)):
             manager.get_instance.return_value.get_team_data_manager.return_value = tdm
             await scrim._edit_scrim_dashboard(MagicMock())
         rest_day.assert_awaited_once_with(date(2027, 1, 1))
+        self.assertEqual(view.call_args.kwargs['scrim_weekday'], '금요일')
+
+    async def test_title_weekday_follows_saved_date(self):
+        """22시 전환이 늦어 저장된 날짜가 어제여도 제목의 날짜와 요일은 같은 날"""
+        now = _at(2026, 12, 31, 22, 30)
+        tdm = MagicMock(scrim_month=12, scrim_day=31, teams={}, dashboard_message_id=5)
+        with patch.object(scrim, 'BotManager') as manager, \
+                patch.object(scrim, 'get_current_kst_time', return_value=now), \
+                patch.object(scrim, 'get_next_scrim_date', return_value=get_next_scrim_date(now)), \
+                patch.object(scrim, 'get_rest_day_info', new=AsyncMock(return_value={'is_rest_day': False})), \
+                patch.object(scrim, 'TeamInputView') as view, \
+                patch.object(scrim, 'upsert_persistent_message', new=AsyncMock(return_value=5)):
+            manager.get_instance.return_value.get_team_data_manager.return_value = tdm
+            await scrim._edit_scrim_dashboard(MagicMock())
+        self.assertEqual(view.call_args.kwargs['scrim_weekday'], '목요일')
 
 
 class RegistrationAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
