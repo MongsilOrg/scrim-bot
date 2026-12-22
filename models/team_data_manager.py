@@ -127,9 +127,6 @@ class TeamDataManager:
     async def start_team_assignment(self) -> None:
         await self._orchestrator.start_team_assignment()
 
-    async def execute_auto_assignment(self) -> None:
-        await self._orchestrator.execute_auto_assignment()
-
     def restore_group_roster_views(self, client) -> None:
         self._orchestrator.restore_group_roster_views(client)
 
@@ -184,8 +181,13 @@ class TeamDataManager:
         try:
             logger.debug("[팀데이터] 초기화 시작")
 
-            await self._cancel_task_and_wait(self.auto_assignment_task, "auto_assignment_task")
-            await self._cancel_task_and_wait(self.mmr_update_task, "mmr_update_task")
+            running = {task for task in (self.auto_assignment_task, self.mmr_update_task) if task and not task.done()}
+            for task in running:
+                task.cancel()
+            if running:
+                _, unfinished = await asyncio.wait(running, timeout=10)
+                if unfinished:
+                    logger.warning(f"[팀데이터] 태스크 {len(unfinished)}개가 10초 안에 종료되지 않음")
 
             for task in self._pending_tasks:
                 if not task.done():
@@ -242,38 +244,6 @@ class TeamDataManager:
         self._kept_tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             logger.error("[팀데이터] 백그라운드 태스크 실패", exc_info=task.exception())
-
-    async def _cancel_task_and_wait(self, task: Optional[asyncio.Task], label: str, timeout: float = 10.0) -> None:
-        if not task:
-            return
-
-        if task.done():
-            logger.debug(f"{label}: 태스크가 이미 완료됨")
-            return
-
-        try:
-            task.cancel()
-            logger.info(f"{label}: 태스크 취소 요청됨, 종료 대기 중")
-
-            try:
-                await asyncio.wait_for(task, timeout=timeout)
-            except asyncio.CancelledError:
-                logger.info(f"{label}: 태스크 취소 완료")
-            except asyncio.TimeoutError:
-                logger.warning(f"{label}: 태스크 취소 타임아웃 ({timeout}초), 강제 종료 시도")
-                if not task.done():
-                    task.cancel()
-                    try:
-                        await asyncio.wait_for(task, timeout=2.0)
-                    except (asyncio.CancelledError, asyncio.TimeoutError):
-                        pass
-            except Exception as e:
-                logger.warning(f"{label}: 태스크 종료 중 예외 발생: {e}")
-
-            if not task.done():
-                logger.warning(f"{label}: 태스크가 완전히 종료되지 않았지만 계속 진행합니다.")
-        except Exception as exc:
-            logger.warning(f"{label}: 태스크 취소 중 예외 무시: {exc}")
 
     def check_team_time_rules(self, current_time: datetime) -> Tuple[bool, str]:
         """신청과 수정은 같은 마감을 따름"""
@@ -339,18 +309,6 @@ class TeamDataManager:
             if restricted:
                 found.append((member, format_korean_date(restricted_until)))
         return found
-
-    def _should_check_auto_assign(self) -> bool:
-        current_time = get_current_kst_time()
-
-        if not self.is_scrim_date_today(current_time):
-            return False
-
-        if (self.last_auto_assignment and
-            self.last_auto_assignment.date() == current_time.date()):
-            return False
-
-        return True
 
     def is_scrim_date_today(self, current_time: Optional[datetime] = None) -> bool:
         if not self.scrim_day or not self.scrim_month:

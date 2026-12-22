@@ -365,7 +365,8 @@ class BootstrapResumeTest(unittest.IsolatedAsyncioTestCase):
 
     async def _resume(self, mgr, now):
         from bot import events
-        with patch.object(events, 'get_current_kst_time', return_value=now):
+        mgr.assignment_needs_rerun = scrim_orchestrator.ScrimOrchestrator(mgr).needs_rerun
+        with patch.object(scrim_orchestrator, 'get_current_kst_time', return_value=now):
             await events._resume_after_restore(MagicMock(), mgr)
 
     async def test_restart_after_22_does_not_run_past_assignment(self):

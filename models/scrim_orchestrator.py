@@ -47,11 +47,9 @@ class ScrimOrchestrator:
     async def check_and_auto_assign(self) -> None:
         while True:
             try:
-                team_data_manager = self._manager
                 current_time = get_current_kst_time()
 
-                if (team_data_manager._should_check_auto_assign()
-                        and is_assignment_window(current_time)):
+                if self.needs_rerun(current_time):
                     await self.start_team_assignment()
                     break
 

@@ -15,7 +15,7 @@ from config.settings import settings
 from services import alerts, key_sheet, labs_api, labs_ops
 from utils import operator_log
 from utils.helpers import (
-    damaged_files, get_current_kst_time, get_group_letter, is_admin, is_assignment_window, is_csv_filename,
+    damaged_files, get_group_letter, is_admin, is_csv_filename,
 )
 
 if TYPE_CHECKING:
@@ -93,16 +93,12 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
 
 
 async def _resume_after_restore(client: "ScrimBot", team_data_manager) -> None:
-    current_time = get_current_kst_time()
     started = team_data_manager.is_team_assignment_started
 
     if started and team_data_manager.groups:
         team_data_manager.restore_group_roster_views(client)
 
-    last = team_data_manager.last_auto_assignment
-    done_today = bool(last and last.date() == current_time.date())
-    if (team_data_manager.is_scrim_date_today(current_time)
-            and is_assignment_window(current_time) and not done_today):
+    if team_data_manager.assignment_needs_rerun():
         logger.info("[시작] 조편성 시간 중 재시작 - 남은 조편성 바로 실행")
         team_data_manager.spawn_task(team_data_manager.start_team_assignment())
     elif not started:
