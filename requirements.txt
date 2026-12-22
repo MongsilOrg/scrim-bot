@@ -1,19 +1,17 @@
 # Discord 봇
-discord.py>=2.7.0
+discord.py>=2.7.0,<3
 
 # HTTP 클라이언트
-aiohttp>=3.9.0
-requests>=2.31.0
-google-auth>=2.23.0
-
-# 데이터 처리
+aiohttp>=3.9.0,<4
+requests>=2.31.0,<3
+google-auth>=2.23.0,<3
 
 # 이미지 처리
-imgkit>=1.2.0
+imgkit>=1.2.0,<2
 
 # 환경변수 관리
-python-dotenv>=1.0.0
+python-dotenv>=1.0.0,<2
 
 # 에러 추적
-sentry-sdk>=2.0.0
+sentry-sdk>=2.0.0,<3
 
