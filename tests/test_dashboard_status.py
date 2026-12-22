@@ -173,6 +173,12 @@ class DebouncedRefreshTest(unittest.IsolatedAsyncioTestCase):
                     await self._drain()
                 self.assertEqual(edit.await_count, count)
 
+    async def test_request_does_not_wait_for_retry(self):
+        self.scrim._schedule_dashboard_refresh(60)
+        self.scrim.request_dashboard_refresh()
+        await asyncio.wait_for(self._drain(), 1)
+        self.refresh.assert_awaited_once_with(self.channel)
+
     async def test_skips_without_dashboard_message(self):
         self.tdm.dashboard_message_id = None
         self.scrim.request_dashboard_refresh()

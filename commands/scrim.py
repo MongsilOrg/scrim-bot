@@ -28,6 +28,7 @@ DASHBOARD_REFRESH_DELAY_SECONDS = 5
 # 디스코드가 일시적으로 실패했을 때 다시 시도하는 간격
 DASHBOARD_RETRY_SECONDS = 60
 _dashboard_refresh_task: asyncio.Task | None = None
+_dashboard_refresh_at = 0.0
 _dashboard_lock = asyncio.Lock()
 
 
@@ -36,9 +37,14 @@ def request_dashboard_refresh() -> None:
 
 
 def _schedule_dashboard_refresh(delay: float) -> None:
-    global _dashboard_refresh_task
+    global _dashboard_refresh_task, _dashboard_refresh_at
+    at = asyncio.get_running_loop().time() + delay
     if _dashboard_refresh_task is not None and not _dashboard_refresh_task.done():
-        return
+        if _dashboard_refresh_at <= at:
+            return
+        # 재시도를 기다리는 동안 받은 요청은 먼저 처리
+        _dashboard_refresh_task.cancel()
+    _dashboard_refresh_at = at
     _dashboard_refresh_task = asyncio.create_task(_debounced_dashboard_refresh(delay))
 
 
