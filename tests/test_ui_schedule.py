@@ -148,7 +148,7 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
         mgr = _manager()
         mgr.actual_deployments = {1: ["a"]}
         mgr.save_backup = MagicMock()
-        mgr.status_message_id, mgr.status_channel_id = 9, 5
+        mgr.status_message_id = 9
         channel = SimpleNamespace(id=5)
         guild = SimpleNamespace(get_channel=lambda cid: channel)
         upsert = AsyncMock(return_value=9)

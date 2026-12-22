@@ -56,7 +56,6 @@ class ScheduleManager:
         self.rest_days: Set[int] = set()
 
         self.status_message_id: Optional[int] = None
-        self.status_channel_id: Optional[int] = None
         # 다음 주 일정이 열릴 때 지울 미응답 알림
         self.reminder_message_ids: List[int] = []
         # 미응답 알림을 마친 주의 월요일. 재시작 뒤 같은 주에 다시 보내지 않는 기준
@@ -402,7 +401,6 @@ class ScheduleManager:
                     str(k): v for k, v in self.actual_deployments.items()
                 },
                 'status_message_id': self.status_message_id,
-                'status_channel_id': self.status_channel_id,
                 'reminder_message_ids': self.reminder_message_ids,
                 'reminded_week': self.reminded_week,
                 'deploy_history': self.deploy_history,
@@ -444,7 +442,6 @@ class ScheduleManager:
                 if v
             }
             self.status_message_id = data.get('status_message_id')
-            self.status_channel_id = data.get('status_channel_id')
             self.reminder_message_ids = data.get('reminder_message_ids', [])
             self.reminded_week = data.get('reminded_week')
             self.deploy_history = data.get('deploy_history') or {}

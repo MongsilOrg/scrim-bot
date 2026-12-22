@@ -58,7 +58,7 @@ async def _open_week(client: ScrimBot) -> bool:
         return False
     if opened:
         await delete_old_reminders(channel, schedule_mgr)
-    await refresh_dashboard(guild, channel=channel, schedule_mgr=schedule_mgr)
+    await refresh_dashboard(guild, schedule_mgr=schedule_mgr)
     return True
 
 
@@ -150,7 +150,6 @@ async def setup_schedule_dashboard(client: ScrimBot) -> None:
     # 갱신이 실패해도 이미 올라간 메시지의 버튼은 동작
     client.add_view(ScheduleView(" "))
     schedule_mgr = BotManager.get_instance().get_schedule_manager()
-    schedule_mgr.status_channel_id = settings.SCHEDULE_CHANNEL_ID
     try:
         await refresh_count_since(schedule_mgr)
     except Exception as e:

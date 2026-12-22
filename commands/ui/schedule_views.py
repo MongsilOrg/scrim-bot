@@ -223,11 +223,7 @@ def _day_groups(schedule_mgr) -> Dict[int, Dict[str, List[str]]]:
     }
 
 
-async def refresh_dashboard(
-    guild: discord.Guild,
-    channel=None,
-    schedule_mgr=None,
-) -> None:
+async def refresh_dashboard(guild: discord.Guild, schedule_mgr=None) -> None:
     if schedule_mgr is None:
         schedule_mgr = BotManager.get_instance().get_schedule_manager()
 
@@ -238,31 +234,24 @@ async def refresh_dashboard(
         # 판정이 깨지면 앞서 받은 값으로 메시지를 갱신
         logger.warning(f"[일정] 자율 진행일 조회 실패: {type(e).__name__}")
 
+    channel = guild.get_channel(settings.SCHEDULE_CHANNEL_ID)
+    if channel is None:
+        return
+
     # 멤버 목록을 받기 전에는 대상이 0명이라 모두 응답한 것으로 보지 않음
-    reminder_channel = guild.get_channel(settings.SCHEDULE_CHANNEL_ID) if all_admins else None
-    if reminder_channel:
+    if all_admins:
         responded = schedule_mgr.get_responded_user_ids()
         missing = [uid for uid, _ in all_admins if uid not in responded]
         if missing and not schedule_mgr.all_rest:
-            await _update_reminders(reminder_channel, schedule_mgr, missing)
+            await _update_reminders(channel, schedule_mgr, missing)
         else:
-            await delete_old_reminders(reminder_channel, schedule_mgr)
+            await delete_old_reminders(channel, schedule_mgr)
 
     view = ScheduleView(schedule_mgr.get_status_text(all_admins, _day_groups(schedule_mgr)))
 
-    target_channel = channel
-    if target_channel is None and schedule_mgr.status_channel_id:
-        target_channel = guild.get_channel(schedule_mgr.status_channel_id)
-    if target_channel is None:
-        target_channel = guild.get_channel(settings.SCHEDULE_CHANNEL_ID)
-    if target_channel is None:
-        return
-
-    new_id = await upsert_persistent_message(target_channel, schedule_mgr.status_message_id, view)
-    if (new_id != schedule_mgr.status_message_id
-            or schedule_mgr.status_channel_id != target_channel.id):
+    new_id = await upsert_persistent_message(channel, schedule_mgr.status_message_id, view)
+    if new_id != schedule_mgr.status_message_id:
         schedule_mgr.status_message_id = new_id
-        schedule_mgr.status_channel_id = target_channel.id
         schedule_mgr.save_backup()
 
 

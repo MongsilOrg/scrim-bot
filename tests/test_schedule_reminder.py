@@ -78,7 +78,7 @@ class AnsweredReminderTest(unittest.IsolatedAsyncioTestCase):
         self.mgr = SimpleNamespace(
             reminder_message_ids=[7], reminder_shown=["1", "2", "3"], get_status_text=lambda admins, groups: "일정",
             week_start=None, actual_deployments={}, rest_days=set(), all_rest=False,
-            status_channel_id=5, status_message_id=9, save_backup=MagicMock(),
+            status_message_id=9, save_backup=MagicMock(),
         )
 
     async def _refresh(self, responded):
@@ -134,7 +134,7 @@ class ScheduleLoopTest(unittest.IsolatedAsyncioTestCase):
         self.sleeps = []
         self.mgr = SimpleNamespace(
             week_start=datetime(2026, 12, 21, tzinfo=KST), week_label="12/21", reminded_week=None,
-            status_channel_id=None, initialize_week=self._initialize,
+            initialize_week=self._initialize,
         )
         self.channel = object()
         guild = SimpleNamespace(get_channel=lambda cid: self.channel)
