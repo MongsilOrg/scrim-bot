@@ -8,11 +8,11 @@ from models.team_processor import TeamProcessor
 
 def make_processor(mmr_by_nick: dict, test_accounts: dict = None) -> TeamProcessor:
     proc = TeamProcessor.__new__(TeamProcessor)
-    proc.test_accounts_data = dict(test_accounts or {})
-    proc._test_accounts_by_key = {k.lower(): v for k, v in (test_accounts or {}).items()}
-    proc.seeds_data = None
+    proc._test_accounts = lambda: {k.lower(): v for k, v in (test_accounts or {}).items()}
 
     class FakeAPI:
+        quiet = False
+
         async def __aenter__(self):
             return self
 
@@ -88,7 +88,6 @@ class TestAccountZeroMMRTest(unittest.TestCase):
 class AssignmentMMRFallbackTest(unittest.TestCase):
     def test_fetch_all_falls_back_to_stored_mmr(self):
         proc, fake_api = make_processor({'A선수': None, 'B선수': 8000})
-        proc.ensure_test_accounts_loaded = mock.AsyncMock(return_value=True)
 
         failed = TeamData(name='조회실패팀', players=['A선수'])
         failed.mmr = 8500.0

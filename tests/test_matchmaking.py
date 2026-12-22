@@ -6,10 +6,7 @@ from models.team_processor import TeamProcessor
 
 
 def make_processor():
-    processor = TeamProcessor.__new__(TeamProcessor)
-    processor.seeds_data = None
-    processor._set_test_accounts({})
-    return processor
+    return TeamProcessor.__new__(TeamProcessor)
 
 
 def team_entry(name, mmr, players=None):
@@ -36,10 +33,10 @@ def priorities_for(team_info, seed_names=()):
     }
 
 
-class GroupCountLimitTest(unittest.IsolatedAsyncioTestCase):
-    async def test_16_teams_two_full_groups_no_reserves(self):
+class GroupCountLimitTest(unittest.TestCase):
+    def test_16_teams_two_full_groups_no_reserves(self):
         team_info = make_team_infos(16)
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities_for(team_info)
         )
 
@@ -49,9 +46,9 @@ class GroupCountLimitTest(unittest.IsolatedAsyncioTestCase):
         placed = [name for group in groups for name in names(group)]
         self.assertCountEqual(placed, names(team_info))
 
-    async def test_19_teams_two_groups_three_lowest_reserved(self):
+    def test_19_teams_two_groups_three_lowest_reserved(self):
         team_info = make_team_infos(19)
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities_for(team_info)
         )
 
@@ -59,18 +56,18 @@ class GroupCountLimitTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([len(g) for g in groups], [8, 8])
         self.assertCountEqual(names(unmatched), ['팀17', '팀18', '팀19'])
 
-    async def test_7_teams_no_groups_all_reserved(self):
+    def test_7_teams_no_groups_all_reserved(self):
         team_info = make_team_infos(7)
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities_for(team_info)
         )
 
         self.assertEqual(groups, [])
         self.assertCountEqual(names(unmatched), names(team_info))
 
-    async def test_8_teams_single_group_keeps_mmr_order(self):
+    def test_8_teams_single_group_keeps_mmr_order(self):
         team_info = make_team_infos(8)
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities_for(team_info)
         )
 
@@ -79,8 +76,8 @@ class GroupCountLimitTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(names(groups[0]), names(team_info))
 
 
-class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
-    async def test_low_mmr_seeds_beat_high_mmr_nonseeds(self):
+class SeedPriorityTest(unittest.TestCase):
+    def test_low_mmr_seeds_beat_high_mmr_nonseeds(self):
         nonseeds = make_team_infos(8, top_mmr=1600.0)
         seeds = [
             team_entry('시드1', 900.0),
@@ -89,7 +86,7 @@ class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
         team_info = nonseeds + seeds
         priorities = priorities_for(team_info, seed_names={'시드1', '시드2'})
 
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities
         )
 
@@ -101,11 +98,11 @@ class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
         mmrs = [entry[2] for entry in groups[0]]
         self.assertEqual(mmrs, sorted(mmrs, reverse=True))
 
-    async def test_nine_seed_teams_top8_by_mmr_one_reserved(self):
+    def test_nine_seed_teams_top8_by_mmr_one_reserved(self):
         team_info = make_team_infos(9)
         priorities = priorities_for(team_info, seed_names=set(names(team_info)))
 
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities
         )
 
@@ -113,7 +110,7 @@ class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(names(groups[0]), names(team_info)[:8])
         self.assertEqual(names(unmatched), ['팀09'])
 
-    async def test_seed_overflow_excludes_all_nonseeds(self):
+    def test_seed_overflow_excludes_all_nonseeds(self):
         seeds = make_team_infos(9, top_mmr=1000.0)
         nonseeds = [
             team_entry('비시드1', 2000.0),
@@ -123,7 +120,7 @@ class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
         team_info = seeds + nonseeds
         priorities = priorities_for(team_info, seed_names=set(names(seeds)))
 
-        groups, unmatched = await make_processor()._process_team_groups(
+        groups, unmatched = make_processor()._process_team_groups(
             team_info, priorities
         )
 
@@ -134,13 +131,13 @@ class SeedPriorityTest(unittest.IsolatedAsyncioTestCase):
         )
 
 
-class SnakeDraftTest(unittest.IsolatedAsyncioTestCase):
+class SnakeDraftTest(unittest.TestCase):
     GROUP0_IDX = [0, 3, 4, 7, 8, 11, 12, 15]
     GROUP1_IDX = [1, 2, 5, 6, 9, 10, 13, 14]
 
-    async def test_two_groups_snake_order(self):
+    def test_two_groups_snake_order(self):
         team_info = make_team_infos(16)
-        groups, _ = await make_processor()._process_team_groups(
+        groups, _ = make_processor()._process_team_groups(
             team_info, priorities_for(team_info)
         )
 
@@ -234,7 +231,7 @@ class PlayersMatchingTest(unittest.TestCase):
         ))
 
 
-class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
+class EnsureSeedsMarkedTest(unittest.TestCase):
     def make_fresh_processor(self, seeds):
         processor = make_processor()
         patcher = mock.patch('models.team_processor.labs_ops.seeds', return_value=seeds)
@@ -242,16 +239,7 @@ class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(patcher.stop)
         return processor
 
-    async def test_missing_copy_keeps_previous_seeds(self):
-        processor = self.make_fresh_processor(None)
-        processor.seeds_data = {'seeds': [{'team_name': '시드팀A', 'players': ['Alpha', 'Bravo', 'Charlie']}]}
-        team = TeamData(name='우리팀', players=['Alpha', 'Bravo', 'Charlie'])
-
-        await processor.ensure_seeds_marked({'우리팀': team})
-
-        self.assertTrue(team.is_seed)
-
-    async def test_matching_team_marked_with_seed_name(self):
+    def test_matching_team_marked_with_seed_name(self):
         processor = self.make_fresh_processor([
             {'team_name': '시드팀A', 'players': ['Alpha', 'Bravo', 'Charlie']},
         ])
@@ -262,14 +250,14 @@ class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
                                players=['Delta', 'Echo', 'Foxtrot']),
         }
 
-        await processor.ensure_seeds_marked(teams)
+        processor.ensure_seeds_marked(teams)
 
         self.assertTrue(teams['우리팀'].is_seed)
         self.assertEqual(teams['우리팀'].seed_name, '시드팀A')
         self.assertFalse(teams['남의팀'].is_seed)
         self.assertIsNone(teams['남의팀'].seed_name)
 
-    async def test_normalization_variants_match_through_full_path(self):
+    def test_normalization_variants_match_through_full_path(self):
         processor = self.make_fresh_processor([
             {'team_name': '시드팀A', 'players': ['alpha', 'BRAVO', ' charlie ']},
         ])
@@ -278,11 +266,11 @@ class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
                                players=[' ALPHA', 'bravo ', 'Charlie']),
         }
 
-        await processor.ensure_seeds_marked(teams)
+        processor.ensure_seeds_marked(teams)
 
         self.assertTrue(teams['우리팀'].is_seed)
 
-    async def test_two_player_team_not_marked(self):
+    def test_two_player_team_not_marked(self):
         processor = self.make_fresh_processor([
             {'team_name': '시드팀A', 'players': ['Alpha', 'Bravo']},
         ])
@@ -290,11 +278,11 @@ class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
             '우리팀': TeamData(name='우리팀', players=['Alpha', 'Bravo']),
         }
 
-        await processor.ensure_seeds_marked(teams)
+        processor.ensure_seeds_marked(teams)
 
         self.assertFalse(teams['우리팀'].is_seed)
 
-    async def test_stale_seed_flags_cleared_on_rerun(self):
+    def test_stale_seed_flags_cleared_on_rerun(self):
         processor = self.make_fresh_processor([
             {'team_name': '시드팀A', 'players': ['Alpha', 'Bravo', 'Charlie']},
         ])
@@ -302,19 +290,19 @@ class EnsureSeedsMarkedTest(unittest.IsolatedAsyncioTestCase):
         team.is_seed = True
         team.seed_name = '옛시드'
 
-        await processor.ensure_seeds_marked({'우리팀': team})
+        processor.ensure_seeds_marked({'우리팀': team})
 
         self.assertFalse(team.is_seed)
         self.assertIsNone(team.seed_name)
 
-    async def test_empty_seed_data_marks_nothing(self):
+    def test_empty_seed_data_marks_nothing(self):
         processor = self.make_fresh_processor([])
         teams = {
             '우리팀': TeamData(name='우리팀',
                                players=['Alpha', 'Bravo', 'Charlie']),
         }
 
-        await processor.ensure_seeds_marked(teams)
+        processor.ensure_seeds_marked(teams)
 
         self.assertFalse(teams['우리팀'].is_seed)
 

@@ -56,7 +56,7 @@ class MmrUpdater:
 
             try:
                 team_processor = BotManager.get_instance().get_team_processor()
-                await team_processor.ensure_seeds_marked(mgr.teams)
+                team_processor.ensure_seeds_marked(mgr.teams)
             except Exception as e:
                 logger.warning(f"[MMR메시지] 시드 마킹 실패, 갱신은 계속함: {e}")
 
@@ -229,8 +229,6 @@ class MmrUpdater:
         try:
             team_processor = BotManager.get_instance().get_team_processor()
 
-            await team_processor.ensure_test_accounts_loaded()
-
             current_time = get_current_kst_time()
             skipped = 0
 
@@ -284,7 +282,6 @@ class MmrUpdater:
             return
 
         team_processor = BotManager.get_instance().get_team_processor()
-        await team_processor.ensure_test_accounts_loaded()
         teams_to_check = list(mgr.unverified_teams)
         logger.info(f"[점검해제] 미검증 팀 {len(teams_to_check)}개 재검증 시작")
 

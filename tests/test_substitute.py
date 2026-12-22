@@ -23,7 +23,6 @@ class SubstituteTest(unittest.IsolatedAsyncioTestCase):
         self.manager = self.bot.get_team_data_manager.return_value
         self.manager.get_team_data.return_value = self.original
         self.manager.replace_team = mock.AsyncMock(return_value=(True, ""))
-        self.bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         self.fetch = mock.AsyncMock(return_value=7200.0)
         self.changed = mock.AsyncMock()
         self.recorded = mock.Mock()
@@ -158,7 +157,6 @@ class RosterChangeSanctionTest(unittest.IsolatedAsyncioTestCase):
         bot.get_team_data_manager.return_value.replace_team = mock.AsyncMock(return_value=(True, ""))
         bot.get_team_data_manager.return_value.unverified_teams = set()
         bot.get_team_data_manager.return_value.find_reserve.return_value = reserve
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         failed = set(failed)
 
         async def grant(interaction, team, players, reason, *, granted):

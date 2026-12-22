@@ -46,7 +46,6 @@ class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
         mgr = bot.get_team_data_manager.return_value
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.unverified_teams = set()
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         interaction = mock.Mock()
         interaction.user.id = 1
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \

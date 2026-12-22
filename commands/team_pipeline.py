@@ -245,7 +245,6 @@ async def process_team_registration(
         if not await _validate_inputs(team_data, temp_message):
             return
 
-        await team_processor.ensure_test_accounts_loaded()
         all_members = team_data.all_members
         has_test_account = any(team_processor.is_test_account(member) for member in all_members)
         if not has_test_account:
@@ -341,9 +340,6 @@ async def process_team_edit(
         if not is_roster_change:
             if not await _validate_inputs(new_team_data, temp_message):
                 return
-
-        # 로스터 변경 경로의 MMR 재계산에도 테스트 계정 목록 필요
-        await team_processor.ensure_test_accounts_loaded()
 
         is_maintenance = False
         if not is_roster_change:
@@ -487,7 +483,6 @@ async def substitute_players(
 
         players = [player for player in original.players if player not in out] + subs
         new_team = dataclasses.replace(original, players=players, updated_at=get_current_kst_time())
-        await team_processor.ensure_test_accounts_loaded()
         fetched_mmr = await _fetch_team_mmr_or(team_processor, new_team, 0.0)
         # 조편성이 끝난 뒤라 MMR은 표시에만 쓰임, 조회에 실패해도 대타가 조 채널에 들어가야 함
         new_mmr = fetched_mmr or original.mmr

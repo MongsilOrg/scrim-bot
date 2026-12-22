@@ -6,10 +6,7 @@ from models.team_processor import TeamProcessor
 
 
 def make_processor():
-    proc = TeamProcessor.__new__(TeamProcessor)
-    proc.test_accounts_data = {}
-    proc._test_accounts_by_key = {}
-    return proc
+    return TeamProcessor.__new__(TeamProcessor)
 
 
 class FailingAPI:

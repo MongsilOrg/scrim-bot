@@ -124,7 +124,6 @@ class FailedInputDraftTest(unittest.IsolatedAsyncioTestCase):
         mgr = bot.get_team_data_manager.return_value
         mgr.add_team = mock.AsyncMock(return_value=(True, ""))
         processor = bot.get_team_processor.return_value
-        processor.ensure_test_accounts_loaded = mock.AsyncMock()
         processor.is_test_account.return_value = True
         mock.patch.object(team_pipeline, "BotManager").start().get_instance.return_value = bot
         mock.patch.object(

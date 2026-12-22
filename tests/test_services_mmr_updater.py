@@ -106,7 +106,6 @@ class VerifyUnverifiedTeamsTest(unittest.IsolatedAsyncioTestCase):
         self.mgr.client.get_channel.return_value = self.alert_channel
 
         self.tp = mock.MagicMock()
-        self.tp.ensure_test_accounts_loaded = mock.AsyncMock()
         self.tp.is_test_account.return_value = False
         self.tp.fetch_team_mmr = mock.AsyncMock(return_value=('팀', team, 7123.456))
 
@@ -196,7 +195,6 @@ class QuietCycleTest(unittest.IsolatedAsyncioTestCase):
         mgr.teams = {'팀': team}
         mgr.set_team_mmr = mock.AsyncMock()
         tp = mock.MagicMock()
-        tp.ensure_test_accounts_loaded = mock.AsyncMock()
         tp.fetch_team_mmr = mock.AsyncMock(return_value=('팀', team, 0.0))
         with mock.patch.object(mmr_updater, 'BSERAPIClient', CapturingClient), \
              mock.patch.object(mmr_updater, 'BotManager') as bm:

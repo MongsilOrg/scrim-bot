@@ -24,7 +24,6 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = reserve
         mgr.unverified_teams = {'예비팀'}
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         interaction = mock.Mock()
         interaction.user.id = 9
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
@@ -66,7 +65,6 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = None
         mgr.unverified_teams = set()
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \
                 mock.patch.object(team_pipeline, '_save_user_cache'), \
@@ -101,7 +99,6 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = None
         mgr.unverified_teams = set()
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \
                 mock.patch.object(team_pipeline, '_save_user_cache'), \
@@ -180,7 +177,6 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr.groups = [[('알파팀', alpha, 7000.0)]]
         bot = mock.Mock()
         bot.get_team_data_manager.return_value = mgr
-        bot.get_team_processor.return_value.ensure_test_accounts_loaded = mock.AsyncMock()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6800.0)), \
                 mock.patch.object(team_pipeline, '_log_edit_diff'), \
