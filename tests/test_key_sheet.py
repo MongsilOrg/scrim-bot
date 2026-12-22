@@ -126,6 +126,12 @@ class ApplyCase(unittest.TestCase):
         self.assertEqual(key_sheet.apply(self.layout, {'write': [{'pos': 5, 'key': K2, 'name': '나'}], 'wipe': [{'pos': 3, 'key': K1}]}), 0)
         self.assertEqual([r['name'] for r in self.layout['rows']], [' 가 ', '', ''])
 
+    def test_거절된_칸이_있어도_나머지_칸을_바꾸고_예외를_올림(self):
+        self.set.side_effect = [requests.HTTPError(), True]
+        with self.assertRaises(requests.HTTPError):
+            key_sheet.apply(self.layout, {'write': [{'pos': 5, 'key': K2, 'name': '나'}], 'wipe': [{'pos': 3, 'key': K1}]})
+        self.assertEqual([r['name'] for r in self.layout['rows']], ['', '', ''])
+
     def test_비울_칸이_상한을_넘으면_시트를_바꾸지_않음(self):
         rows = [{'pos': i, 'key': f'AAAAA-BBBBB-{i:05d}', 'name': '가', 'note': ''} for i in range(3, 33)]
         rows.append({'pos': 40, 'key': K1, 'name': '', 'note': ''})

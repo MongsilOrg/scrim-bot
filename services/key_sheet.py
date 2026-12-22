@@ -7,7 +7,7 @@ from typing import Dict, List, Optional
 from urllib.parse import quote
 
 from google.auth.exceptions import TransportError
-from requests import RequestException
+from requests import HTTPError, RequestException
 
 from config.logging_config import get_logger
 from config.settings import settings
@@ -150,18 +150,28 @@ def apply(layout: dict, result: dict) -> int:
         logger.error(f"[서버 키] 비울 칸이 {len(wipes)}개라 시트를 바꾸지 않음")
         return 0
     done = 0
+    failed = None
+
+    def change(row: dict, name: str) -> None:
+        nonlocal done, failed
+        try:
+            if _set(layout, row, name):
+                row['name'] = name
+                done += 1
+        except HTTPError as e:
+            # 거절된 칸 하나가 나머지 칸을 막지 않게 끝까지 처리한 뒤 올림
+            failed = failed or e
+
     for task in result.get('write') or []:
         row = by_pos.get(task.get('pos'))
         name = task.get('name')
         if not row or row['key'] != task.get('key') or row['name'].strip() or not isinstance(name, str) or not name.strip():
             continue
-        if _set(layout, row, name):
-            row['name'] = name
-            done += 1
+        change(row, name)
     for row in wipes.values():
-        if _set(layout, row, ''):
-            row['name'] = ''
-            done += 1
+        change(row, '')
+    if failed:
+        raise failed
     return done
 
 
