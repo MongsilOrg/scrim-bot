@@ -53,7 +53,8 @@ def _render_html_to_image(html_str: str, width: int = 800, height: int = None) -
 
         options = {
             'width': width,
-            'quality': 100,
+            # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
+            'quality': 75,
             'format': 'png',
             'encoding': 'UTF-8',
             'enable-local-file-access': '',
