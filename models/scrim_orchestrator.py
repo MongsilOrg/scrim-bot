@@ -6,7 +6,7 @@ import discord
 
 from bot.manager import BotManager
 from commands.ui.roster_views import GroupRosterView
-from utils.layout_helpers import DISCORD_ERRORS, custom_view, format_kr_date, warning_view
+from utils.layout_helpers import custom_view, format_kr_date, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from services import alerts, labs_api
@@ -532,56 +532,12 @@ class ScrimOrchestrator:
 
         return [letter for letter in pending if letter not in mgr.group_message_ids]
 
-    async def restore_group_roster_views(self, client) -> None:
+    def restore_group_roster_views(self, client) -> None:
         mgr = self._manager
-        if not mgr.groups or not mgr.group_message_ids:
-            logger.info("[복구] groups 또는 group_message_ids가 없어 복구 건너뜀")
-            return
-
-        guild = client.get_guild(settings.GUILD_ID)
-        if not guild:
-            logger.error(f"[복구] 서버를 찾을 수 없음 - 서버 ID: {settings.GUILD_ID}")
-            return
-
-        restored = 0
         for group_letter, message_id in mgr.group_message_ids.items():
-            try:
-                channel_id = settings.GROUP_CHANNEL_IDS.get(group_letter)
-                if not channel_id:
-                    continue
-
-                channel = guild.get_channel(channel_id)
-                if not channel:
-                    logger.warning(f"[복구] {group_letter}조 채널을 찾을 수 없음")
-                    continue
-
-                group_index = ord(group_letter) - ord('A')
-                if group_index < 0 or group_index >= len(mgr.groups):
-                    continue
-
-                group_teams = mgr.groups[group_index]
-
-                saved_text = mgr.group_message_texts.get(group_letter, "")
-                roster_view = GroupRosterView(
-                    group_letter, group_teams,
-                    message_text=saved_text, has_image=True,
-                )
-                try:
-                    message = await channel.fetch_message(message_id)
-                    await message.edit(view=roster_view)
-                except discord.NotFound:
-                    logger.warning(f"[복구] {group_letter}조 메시지를 찾을 수 없음 - 메시지 ID: {message_id}")
-                    continue
-                except DISCORD_ERRORS as e:
-                    logger.warning(f"[복구] {group_letter}조 메시지를 고치지 못해 버튼만 등록: {e}")
-                    client.add_view(roster_view, message_id=message_id)
-                restored += 1
-                logger.info(f"[복구] {group_letter}조 GroupRosterView 재등록 완료")
-
-            except Exception as e:
-                logger.error(f"[복구] {group_letter}조 복구 실패: {e}", exc_info=True)
-
-        logger.info(f"[복구] GroupRosterView 복구 완료 - {restored}개 조")
+            group = mgr.groups[ord(group_letter) - ord('A')]
+            client.add_view(GroupRosterView(group_letter, group), message_id=message_id)
+        logger.info(f"[복구] GroupRosterView 등록 완료 - {len(mgr.group_message_ids)}개 조")
 
 
 def is_scrim_expired(team_data_manager) -> bool:

@@ -362,7 +362,6 @@ class BootstrapResumeTest(unittest.IsolatedAsyncioTestCase):
         mgr.groups = groups
         mgr.last_auto_assignment = last
         mgr.is_scrim_date_today.return_value = True
-        mgr.restore_group_roster_views = AsyncMock()
         mgr.start_team_assignment = MagicMock(return_value='coro')
         return mgr
 
@@ -380,33 +379,26 @@ class BootstrapResumeTest(unittest.IsolatedAsyncioTestCase):
     async def test_restart_mid_assignment_resumes(self):
         mgr = self._manager(started=True, groups=[['x']])
         await self._resume(mgr, _kst(17, 2))
-        mgr.restore_group_roster_views.assert_awaited_once()
+        mgr.restore_group_roster_views.assert_called_once()
         mgr.spawn_task.assert_called_once_with('coro')
         mgr.start_background_tasks.assert_not_called()
 
     async def test_restart_after_completed_assignment_only_restores_views(self):
         mgr = self._manager(started=True, groups=[['x']], last=_kst(17, 4))
         await self._resume(mgr, _kst(19, 0))
-        mgr.restore_group_roster_views.assert_awaited_once()
+        mgr.restore_group_roster_views.assert_called_once()
         mgr.spawn_task.assert_not_called()
         mgr.start_background_tasks.assert_not_called()
 
-    async def test_roster_button_is_registered_when_discord_fails(self):
+    async def test_roster_button_is_registered_on_saved_message(self):
         team = TeamData(name='팀', players=['a', 'b', 'c'], user_id='1')
-        manager = SimpleNamespace(
-            groups=[[('팀', team, 100.0)]], group_message_ids={'A': 5}, group_message_texts={'A': '공지'},
-        )
-        response = SimpleNamespace(status=503, reason='unavailable')
-        channel = SimpleNamespace(fetch_message=AsyncMock(
-            side_effect=discord.DiscordServerError(response, 'unavailable')))
+        manager = SimpleNamespace(groups=[[('팀', team, 100.0)]], group_message_ids={'A': 5})
         client = discord.Client(intents=discord.Intents.none())
-        guild = SimpleNamespace(get_channel=lambda _: channel)
-        orchestrator = scrim_orchestrator.ScrimOrchestrator.__new__(scrim_orchestrator.ScrimOrchestrator)
-        orchestrator._manager = manager
-        with patch.object(client, 'get_guild', return_value=guild), \
-                patch.object(settings, 'GROUP_CHANNEL_IDS', GROUP_CHANNELS):
-            await orchestrator.restore_group_roster_views(client)
-        self.assertEqual([view.group_letter for view in client.persistent_views], ['A'])
+        with patch.object(client, 'add_view', wraps=client.add_view) as add_view:
+            scrim_orchestrator.ScrimOrchestrator(manager).restore_group_roster_views(client)
+        [view] = client.persistent_views
+        self.assertEqual((view.group_letter, view.group_teams), ('A', manager.groups[0]))
+        add_view.assert_called_once_with(view, message_id=5)
 
 
 if __name__ == '__main__':

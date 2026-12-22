@@ -99,11 +99,7 @@ class DiscordService:
         title, _, rest = message.partition("\n")
         full_message = "\n".join(line for line in (title, role_mention, rest) if line)
 
-        roster_view = GroupRosterView(
-            group_letter, group,
-            message_text=full_message, has_image=has_image,
-        )
-        return full_message, roster_view
+        return GroupRosterView(group_letter, group, message_text=full_message, has_image=has_image)
 
     async def send_group_announcement_with_image(self, channel: discord.TextChannel, message: str, group: List[Tuple[str, "TeamData", float]], is_rest_day: bool = False, is_preseason: bool = False) -> None:
         try:
@@ -115,7 +111,7 @@ class DiscordService:
             group_teams = {team_name: team_data for team_name, team_data, _ in group}
             img_io = await self._processor.generate_group_image(group_letter, group_teams)
 
-            full_message, roster_view = self._build_group_notice(
+            roster_view = self._build_group_notice(
                 channel.guild, group_letter, group, message, has_image=bool(img_io),
             )
 
@@ -134,7 +130,6 @@ class DiscordService:
 
             team_data_manager = self._team_data_manager
             team_data_manager.group_message_ids[group_letter] = sent_message.id
-            team_data_manager.group_message_texts[group_letter] = full_message
             team_data_manager.save_backup()
 
             if is_rest_day and group:
@@ -181,7 +176,7 @@ class DiscordService:
                 marks=role_requests.roster_marks(group_letter),
             )
 
-            full_message, roster_view = self._build_group_notice(
+            roster_view = self._build_group_notice(
                 channel.guild, group_letter, group_teams, message, has_image=bool(img_io),
             )
 
@@ -198,9 +193,6 @@ class DiscordService:
                     content=None,
                     embed=None,
                 )
-
-            team_data_manager.group_message_texts[group_letter] = full_message
-            team_data_manager.save_backup()
 
             logger.debug(f"[Discord] 조별 공지 업데이트 완료 - 조: {group_letter}조")
 

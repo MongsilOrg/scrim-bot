@@ -75,12 +75,10 @@ class TeamDataManager:
         self._kept_tasks: set = set()
         self.groups: Optional[List[List[Tuple[str, TeamData, float]]]] = None
         self.group_message_ids: Dict[str, int] = {}
-        self.group_message_texts: Dict[str, str] = {}
         self.dashboard_message_id: Optional[int] = None
         self.unverified_teams: set = set()
         self.is_maintenance: bool = False
         self._last_success_time: str = ""
-        self._selected_weathers: Dict[str, List[str]] = {}
         self._mmr_dirty: bool = True
 
         self._backup = TeamBackup(self)
@@ -134,8 +132,8 @@ class TeamDataManager:
     async def execute_auto_assignment(self) -> None:
         await self._orchestrator.execute_auto_assignment()
 
-    async def restore_group_roster_views(self, client) -> None:
-        await self._orchestrator.restore_group_roster_views(client)
+    def restore_group_roster_views(self, client) -> None:
+        self._orchestrator.restore_group_roster_views(client)
 
     def resume_labs_link(self) -> None:
         self._orchestrator.resume_labs_link()
@@ -216,12 +214,10 @@ class TeamDataManager:
             self.scrim_month = None
             self.groups = None
             self.group_message_ids = {}
-            self.group_message_texts = {}
             self.dashboard_message_id = None
             self.unverified_teams.clear()
             self.is_maintenance = False
             self._last_success_time = ""
-            self._selected_weathers.clear()
             self._mmr_dirty = True
 
             self.clear_backup()

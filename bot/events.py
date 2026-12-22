@@ -99,7 +99,7 @@ async def _resume_after_restore(client: "ScrimBot", team_data_manager) -> None:
     started = team_data_manager.is_team_assignment_started
 
     if started and team_data_manager.groups:
-        await team_data_manager.restore_group_roster_views(client)
+        team_data_manager.restore_group_roster_views(client)
 
     last = team_data_manager.last_auto_assignment
     done_today = bool(last and last.date() == current_time.date())

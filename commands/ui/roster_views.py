@@ -44,8 +44,6 @@ class GroupRosterView(LayoutView):
         super().__init__(timeout=None)
         self.group_letter = group_letter
         self.group_teams = group_teams
-        self.message_text = message_text
-        self.has_image = has_image
 
         children: list = [TextDisplay(content=message_text)]
         if has_image:
@@ -74,24 +72,9 @@ class GroupRosterView(LayoutView):
             team_selection_view = TeamSelectionView(self, reserves)
             team_selection_view.message = await send_response(interaction, team_selection_view)
 
-        except discord.InteractionResponded:
-            pass
-        except discord.NotFound:
-            await self._recreate_view_on_message(interaction)
         except Exception as e:
             logger.error(f"[뷰] 로스터 변경 콜백 처리 실패: {e}", exc_info=True)
             await send_error_message(interaction, "로스터 변경 메뉴를 열지 못했습니다.\n로스터 변경을 다시 시도해주세요.")
-
-    async def _recreate_view_on_message(self, interaction: discord.Interaction) -> None:
-        try:
-            if hasattr(interaction, 'message') and interaction.message:
-                new_view = GroupRosterView(
-                    self.group_letter, self.group_teams,
-                    message_text=self.message_text, has_image=self.has_image,
-                )
-                await interaction.message.edit(view=new_view)
-        except Exception as e:
-            logger.error(f"[뷰] View 재생성 실패: {e}", exc_info=True)
 
 
 def build_rest_day_guide_view(team_name: str, user_id: Optional[str] = None, *, preseason: bool = False) -> LayoutView:
