@@ -214,16 +214,6 @@ class ScheduleManager:
             ),
         )
 
-    def _sync_history(self, day_index: int) -> None:
-        day = self._day_date(day_index)
-        if day is None:
-            return
-        uids = list(self.actual_deployments.get(day_index, []))
-        if uids:
-            self.deploy_history[day.isoformat()] = uids
-        else:
-            self.deploy_history.pop(day.isoformat(), None)
-
     def confirm_deployment(self, day: date, group_letter: str, user_ids: List[str]) -> bool:
         """기록으로 판정한 그 조의 투입자를 한 번만 반영. 반영했으면 True"""
         key = f"{day.isoformat()}:{group_letter}"
@@ -436,13 +426,7 @@ class ScheduleManager:
             self.week_label = data.get('week_label', '')
             ws = data.get('week_start')
             if ws:
-                dt = datetime.fromisoformat(ws)
-                self.week_start = (
-                    dt.replace(tzinfo=KST) if dt.tzinfo is None else dt.astimezone(KST)
-                )
-            else:
-                self.week_start = None
-            if self.week_start:
+                self.week_start = datetime.fromisoformat(ws).astimezone(KST)
                 self.week_label = _week_label(self.week_start)
 
             self.availability = {
@@ -464,18 +448,11 @@ class ScheduleManager:
             self.reminder_message_ids = data.get('reminder_message_ids', [])
             self.reminded_week = data.get('reminded_week')
             self.deploy_history = data.get('deploy_history') or {}
-            if 'deploy_history' not in data:
-                # 시즌 누적을 두기 전 백업은 이번 주 투입 기록에서 채움
-                for day_index in self.actual_deployments:
-                    self._sync_history(day_index)
             self.confirmed = data.get('confirmed') or []
             self.dropped = data.get('dropped') or {}
             self.applied = data.get('applied') or {}
             self.count_since = data.get('count_since')
             self.pick = data.get('pick')
-            if self.pick and 'order' not in self.pick:
-                # 순위를 따로 적기 전 백업은 진행, 예비 순서를 순위로 씀
-                self.pick['order'] = self.pick['targets'] + self.pick['reserves'] + self.pick['declined']
 
             logger.info(f"[일정] 백업 복구 완료: {self.week_label}")
             return True

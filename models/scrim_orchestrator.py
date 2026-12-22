@@ -150,13 +150,6 @@ class ScrimOrchestrator:
         team_data_manager.request_dashboard_refresh()
 
         if team_data_manager.is_team_assignment_started and team_data_manager.groups is not None:
-            if self._today_progress() is None:
-                # 단계 기록 도입 전 백업은 조 저장 뒤 Discord 처리까지 끝난 상태
-                logger.warning("[조편성] 단계 기록이 없는 조편성 상태 - 완료로 처리")
-                team_data_manager.last_auto_assignment = current_time
-                team_data_manager.save_backup()
-                team_data_manager.request_dashboard_refresh()
-                return
             logger.info("[조편성] 중단된 조편성 이어서 진행")
             await self._run_discord_stages()
             return

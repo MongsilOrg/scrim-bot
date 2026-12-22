@@ -183,24 +183,15 @@ class RankingTest(unittest.TestCase):
 
 
 class BackupTest(unittest.TestCase):
-    def test_old_backup_fills_history_from_this_week(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "schedule.json")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({
-                    "week_label": "test", "week_start": MONDAY.isoformat(),
-                    "availability": {"a": [0, 1]}, "actual_deployments": {"0": ["a"]},
-                }, f)
-            with patch("models.schedule_manager.BACKUP_PATH", path):
-                mgr = ScheduleManager()
-                self.assertTrue(mgr.load_backup())
-                self.assertEqual(mgr.deploy_history, {"2026-11-23": ["a"]})
-
-                mgr.open_pick(TUESDAY, ["A"])
-                mgr.count_since = "2026-11-23"
-                mgr.save_backup()
-                restored = ScheduleManager()
-                restored.load_backup()
+    def test_restart_keeps_history_and_season_start(self):
+        with tempfile.TemporaryDirectory() as folder, patch("models.schedule_manager.BACKUP_PATH", os.path.join(folder, "schedule.json")):
+            mgr = _manager({"a": {0, 1}})
+            mgr.deploy_history = {"2026-11-23": ["a"]}
+            mgr.open_pick(TUESDAY, ["A"])
+            mgr.count_since = "2026-11-23"
+            mgr.save_backup()
+            restored = ScheduleManager()
+            restored.load_backup()
 
             self.assertEqual(restored.pick["targets"], ["a"])
             self.assertEqual(restored.count_since, "2026-11-23")
@@ -220,22 +211,6 @@ class BackupTest(unittest.TestCase):
             self.assertEqual(restored.pick["targets"], ["e", "a", "c"])
             self.assertEqual(restored.pick_group("f", "B")["demoted"], ["c"])
             self.assertEqual(restored.pick_group("e", "A")["promoted"], ["c"])
-
-    def test_backup_without_order_uses_listed_order(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "schedule.json")
-            pick = {
-                "date": "2026-11-24", "message_id": 5, "groups": ["A", "B"], "targets": ["b", "a"], "reserves": ["c"],
-                "choices": {"A": "b"}, "declined": ["d"], "closed": False, "notice_ids": [],
-            }
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"week_label": "test", "week_start": MONDAY.isoformat(), "availability": {}, "pick": pick}, f)
-            with patch("models.schedule_manager.BACKUP_PATH", path):
-                mgr = ScheduleManager()
-                mgr.load_backup()
-
-                self.assertEqual(mgr.pick_group("c", "B")["demoted"], ["a"])
-                self.assertEqual(mgr.pick["reserves"], ["a"])
 
 
 @patch.object(ScheduleManager, "save_backup")

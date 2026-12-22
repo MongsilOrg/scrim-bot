@@ -238,18 +238,6 @@ class ResumeAssignmentTest(AssignmentHarness):
         self.post_pick.assert_awaited_once()
         self.assertEqual(mgr.last_auto_assignment, self.now)
 
-    async def test_state_without_stage_record_is_treated_as_done(self):
-        mgr = self.make_manager()
-        self.use_groups(mgr, 2)
-        mgr.groups = self.processor.build_groups.return_value[0]
-        mgr.is_team_assignment_started = True
-        service = self.use_service(mgr)
-
-        await mgr.start_team_assignment()
-
-        self.assertEqual(service.calls, [])
-        self.assertEqual(mgr.last_auto_assignment, self.now)
-
 
 class AssignmentFailureTest(AssignmentHarness):
     async def test_build_failure_keeps_day_open_and_alerts(self):
