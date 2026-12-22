@@ -180,7 +180,7 @@ class TeamDataManager:
             logger.error(f"[팀데이터] 같은 이름 알림 실패: {e}", exc_info=True)
 
     def _send_same_names(self, matches: List[team_accounts.Match], check_restriction: bool) -> None:
-        overlaps, restricted = [], []
+        overlaps, changed, restricted = [], [], []
         warning_manager = BotManager.get_instance().get_warning_manager()
         now = get_current_kst_time()
         check_time = datetime.combine(effective_scrim_date(now), now.timetz())
@@ -189,6 +189,8 @@ class TeamDataManager:
                 dropped = [user_id for user_id in match.same_name if user_id not in match.accepted]
                 line = f"{inline_code(match.name)} {_mentions(match.accepted)}"
                 overlaps.append((match, line + (f", 제외 {_mentions(dropped)}" if dropped else "")))
+            if match.before and not set(match.before) & set(match.accepted):
+                changed.append((match, f"{inline_code(match.name)} {_mentions(match.accepted)}, 전에 저장한 계정 {_mentions(match.before)}"))
             if not check_restriction:
                 continue
             for user_id in [*match.same_name, None]:
@@ -199,7 +201,8 @@ class TeamDataManager:
                     break
 
         for rows, title, head, tail in (
-            (overlaps, "같은 이름 확인", "명단의 이름과 같은 계정이 여럿입니다.", "팀원이 아닌 계정이 있는지 확인해주세요."),
+            (overlaps, "같은 이름 확인", "명단의 이름과 같은 계정이 여럿입니다.\n계정이 둘 이상 적힌 선수는 신청자가 아니면 팀을 수정할 수 없습니다.", "팀원이 아닌 계정이 있으면 그 계정의 별명을 바꿔주세요."),
+            (changed, "팀원 계정 확인", "팀을 수정하면서 명단의 이름에 연결된 계정이 바뀌었습니다.", "같은 사람인지 확인해주세요."),
             (restricted, "참가 제한 확인", "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", "같은 사람인지 확인해주세요."),
         ):
             # 재신청마다 같은 알림이 되풀이되지 않게 스크림마다 한 번만 보냄
@@ -221,7 +224,7 @@ class TeamDataManager:
         ])
 
     def is_team_account(self, team: TeamData, user_id: str) -> bool:
-        return team.user_id == user_id or user_id in team_accounts.account_ids(team)
+        return team.user_id == user_id or user_id in team_accounts.editor_ids(team)
 
     async def reset_team_data(self) -> None:
         try:
@@ -446,7 +449,7 @@ class TeamDataManager:
         self.fill_accounts()
         # 예비팀에서 온 대타는 두 팀에 있고, 나중에 저장한 팀이 지금 팀
         for team_name, team_data in reversed(self.teams.items()):
-            if user_id in team_accounts.account_ids(team_data):
+            if user_id in team_accounts.editor_ids(team_data):
                 return team_name
         return own
 
@@ -530,6 +533,9 @@ class TeamDataManager:
             previous = [self.teams[name] for name in (reserve, old_team_name) if name]
             team_accounts.carry(new_team, previous, self._guild())
             matches = team_accounts.fill(self._guild(), [new_team], applicant_id=new_team.user_id or '')
+            for match in matches:
+                key = normalize_nickname_for_comparison(match.name)
+                match.before = next((team.accounts[key] for team in previous if team.accounts.get(key)), [])
             # 선수가 별명을 바꿨고 그 이름을 쓰는 다른 사람도 없으면 앞서 저장한 계정을 유지
             team_accounts.carry(new_team, previous)
 

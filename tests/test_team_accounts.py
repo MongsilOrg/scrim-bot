@@ -120,7 +120,7 @@ class SameNameTest(AccountCase):
         self.assertEqual(len(self.alerts), 1)
         self.assertIn('`나` <@2>, 제외 <@9>', self.alerts[0])
 
-    async def test_every_account_with_the_same_nickname_is_accepted_and_reported_once(self):
+    async def test_accounts_sharing_a_nickname_are_kept_and_reported_once(self):
         self.guild.members.append(person(9, '나'))
 
         team = await self._apply()
@@ -139,7 +139,23 @@ class SameNameTest(AccountCase):
 
         team = await self._apply(players=('글로벌', '나', '다'))
 
-        self.assertEqual(team.accounts['글로벌'], ['1', '9'])
+        self.assertEqual(team.accounts['글로벌'], ['1'])
+
+    async def test_shared_name_cannot_edit_until_one_account_is_left(self):
+        impostor = person(9, '나')
+        self.guild.members.append(impostor)
+        team = await self._apply()
+        for member in (self.mate, impostor):
+            self.assertIsNone(self.manager.find_user_team(str(member.id), member=member))
+            self.assertFalse(self.manager.is_team_account(team, str(member.id)))
+        self.assertEqual(self.manager.find_user_team('1', member=self.applicant), '알파팀')
+
+        impostor.nick = impostor.display_name = '바꾼이름'
+        self.guild.members.append(person(10, '나'))
+
+        self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
+        self.assertIsNone(self.manager.find_user_team('9', member=impostor))
+        self.assertEqual(team.accounts['나'], ['2'])
 
     async def test_restricted_account_with_the_same_name_is_reported_without_a_refusal(self):
         self.guild.members.append(person(9, '나'))
@@ -198,6 +214,9 @@ class EditTest(AccountCase):
         edited = await self._replace(('가', '나', '다'))
 
         self.assertEqual(edited.accounts['나'], ['9'])
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn('팀원 계정 확인', self.alerts[0])
+        self.assertIn('`나` <@9>, 전에 저장한 계정 <@2>', self.alerts[0])
 
     async def test_renamed_player_stays_when_another_player_is_replaced(self):
         await self._apply()
