@@ -27,30 +27,20 @@ def make_manager(markers=()) -> TeamDataManager:
 class TeamTimeRulesTest(unittest.TestCase):
     DEADLINE = settings.TEAM_REGISTRATION_DEADLINE_HOUR
 
-    def _rules(self, *, started=False, scrim_day=None, is_edit=False, hour=12):
+    def _rules(self, *, started=False, scrim_day=None, hour=12):
         mgr = TeamDataManager.__new__(TeamDataManager)
         mgr.is_team_assignment_started = started
         mgr.scrim_day = scrim_day
         mgr.scrim_month = 8 if scrim_day else None
-        return mgr.check_team_time_rules(
-            datetime(2026, 8, 11, hour, 0), is_edit=is_edit
-        )
+        return mgr.check_team_time_rules(datetime(2026, 8, 11, hour, 0))
 
     def test_time_rule_matrix(self):
         with self.subTest('조편성 완료면 차단, 등록 문구'):
             allowed, msg = self._rules(started=True)
             self.assertFalse(allowed)
             self.assertIn('조편성이 끝나', msg)
-        with self.subTest('조편성 완료 + 수정이면 수정 문구'):
-            allowed, msg = self._rules(started=True, is_edit=True)
-            self.assertFalse(allowed)
-            self.assertIn('조편성이 끝나', msg)
         with self.subTest('스크림 당일 마감 이후면 차단'):
             allowed, msg = self._rules(scrim_day=11, hour=self.DEADLINE)
-            self.assertFalse(allowed)
-            self.assertIn('마감되었습니다', msg)
-        with self.subTest('스크림 당일 마감 이후 수정도 차단, 수정 문구'):
-            allowed, msg = self._rules(scrim_day=11, hour=self.DEADLINE, is_edit=True)
             self.assertFalse(allowed)
             self.assertIn('마감되었습니다', msg)
         with self.subTest('스크림 당일 마감 전이면 허용'):

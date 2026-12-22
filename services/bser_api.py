@@ -172,10 +172,6 @@ class BSERAPIClient:
         self._prune_expired(self._mmr_cache, self.MMR_CACHE_TTL)
         self._mmr_cache[cache_key] = {'data': mmr, 'timestamp': time.time()}
 
-    @classmethod
-    def clear_mmr_cache(cls) -> None:
-        cls._mmr_cache.clear()
-
     def _warn_player(self, key: str, message: str) -> None:
         if self.quiet:
             logger.debug(message)

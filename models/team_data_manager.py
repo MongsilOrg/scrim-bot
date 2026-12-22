@@ -288,8 +288,8 @@ class TeamDataManager:
         except Exception as exc:
             logger.warning(f"{label}: 태스크 취소 중 예외 무시: {exc}")
 
-    def check_team_time_rules(self, current_time: datetime, *, is_edit: bool = False) -> Tuple[bool, str]:
-        """신청과 수정은 같은 마감을 따름. is_edit는 호출부 호환용."""
+    def check_team_time_rules(self, current_time: datetime) -> Tuple[bool, str]:
+        """신청과 수정은 같은 마감을 따름"""
         if self.is_team_assignment_started:
             return False, ASSIGNMENT_CLOSED_MSG
 
@@ -521,7 +521,7 @@ class TeamDataManager:
                 return False, f"**{old_team_name}** 팀을 찾지 못했습니다.\n이미 취소되었을 수 있습니다."
 
             if enforce_rules:
-                is_allowed, reason = self.check_team_time_rules(get_current_kst_time(), is_edit=True)
+                is_allowed, reason = self.check_team_time_rules(get_current_kst_time())
                 if not is_allowed:
                     return False, reason
                 is_unique, reason = self.check_duplicate_with_bot_teams(

@@ -106,7 +106,7 @@ async def _validate_team_rules(
     current_time = get_current_kst_time()
     local_error: Optional[str] = None
 
-    is_allowed, err = team_data_manager.check_team_time_rules(current_time, is_edit=is_edit)
+    is_allowed, err = team_data_manager.check_team_time_rules(current_time)
     if not is_allowed:
         local_error = err
 

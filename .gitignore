@@ -49,4 +49,4 @@ CLAUDE.md
 teams.csv
 *.csv.bak
 
-.claude/.claude/worktrees/
+.claude/

@@ -10,11 +10,8 @@ from discord.ui import (
 )
 
 from config.logging_config import get_logger
-from config.settings import settings
 
 logger = get_logger('layout_helpers')
-
-FOOTER_TEXT = f"-# {settings.EMBED_FOOTER_TEXT}"
 
 _WEEKDAY_NAMES = ['월', '화', '수', '목', '금', '토', '일']
 
