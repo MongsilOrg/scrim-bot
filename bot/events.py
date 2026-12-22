@@ -93,6 +93,7 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
 
 
 async def _resume_after_restore(client: "ScrimBot", team_data_manager) -> None:
+    team_data_manager.fill_accounts()
     started = team_data_manager.is_team_assignment_started
 
     if started and team_data_manager.groups:

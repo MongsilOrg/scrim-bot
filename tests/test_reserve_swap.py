@@ -184,7 +184,9 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(team_pipeline, '_record_roster_change'), \
                 mock.patch.object(team_pipeline, 'update_group_announcement', mock.AsyncMock()):
             bm.get_instance.return_value = bot
-            failed = await team_pipeline.substitute_players(mock.Mock(), 'A', '알파팀', ['a3'], ['s1'])
+            failed = await team_pipeline.substitute_players(
+                mock.Mock(), 'A', '알파팀', ['a3'], [mock.Mock(id=5, display_name='s1')],
+            )
 
         self.assertEqual(failed, '')
         self.assertEqual(mgr.teams['알파팀'].players, ['a1', 'a2', 's1'])

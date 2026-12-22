@@ -272,6 +272,7 @@ class SubmitTest(StoreCase):
             ),
             find_restricted_members=AsyncMock(return_value=[]),
             log_action=MagicMock(),
+            report_restricted=MagicMock(),
         )
         self.schedule = SimpleNamespace(pick=None)
         target = patch.object(
@@ -606,6 +607,7 @@ class DecisionTest(StoreCase):
         self.team = TeamData(name="Team ER", players=["가", "나", "다", "라"])
         self.manager = SimpleNamespace(
             is_team_assignment_started=True, log_action=MagicMock(), groups=[[("Team ER", self.team, 0.0)]],
+            get_team_data=lambda name: self.team if name == self.team.name else None,
         )
         for target in (
             patch.object(role_request, "apply_roster_warnings", new=self.warnings),
@@ -645,7 +647,7 @@ class DecisionTest(StoreCase):
         await role_request._decide(second, role_request.APPROVE)
 
         self.sub.add_roles.assert_awaited_once_with(self.role, reason="권한 신청 승인")
-        self.warnings.assert_awaited_once_with(first, 'Team ER', ['가', '나'], "대타", kind='주의')
+        self.warnings.assert_awaited_once_with(first, self.team, ['가', '나'], "대타", kind='주의')
         card = first.response.edit_message.await_args.kwargs['view']
         self.assertIn("## 대타 승인", _text(card))
         self.assertEqual(_labels(card), [])
@@ -661,7 +663,7 @@ class DecisionTest(StoreCase):
         first = self._click()
         await role_request._decide(first, role_request.APPROVE)
 
-        self.warnings.assert_awaited_once_with(first, 'Team ER', ['가'], "대타", kind='주의')
+        self.warnings.assert_awaited_once_with(first, self.team, ['가'], "대타", kind='주의')
         self.assertEqual(
             _text(first.followup.send.await_args.kwargs['view']),
             f"## 대타 승인\n2명에게 주의를 부여했습니다.\n{role_request.ALREADY_SANCTIONED_TEXT}",
@@ -716,7 +718,7 @@ class DecisionTest(StoreCase):
         await role_request._decide(interaction, role_request.APPROVE)
 
         self.warnings.assert_awaited_once_with(
-            interaction, 'Team ER', ['가', '나'], role_request.LATE_REASON, kind='경고',
+            interaction, self.team, ['가', '나'], role_request.LATE_REASON, kind='경고',
         )
 
     async def test_approval_without_sanction_keeps_the_reason_of_the_operator(self):
@@ -764,7 +766,7 @@ class DecisionTest(StoreCase):
         await role_request._decide(self._click(message_id=503), role_request.REJECT, "서버에 없음")
 
         self.assertEqual(self.substitute.await_count, 2)
-        self.assertEqual(self.substitute.await_args_list[0].args, (first, "A", "Team ER", ["가", "나"], ["대타닉"]))
+        self.assertEqual(self.substitute.await_args_list[0].args, (first, "A", "Team ER", ["가", "나"], [self.sub]))
 
     async def test_group_image_marks_come_from_approved_requests_only(self):
         role_requests.add(500, _request())
@@ -950,7 +952,7 @@ class DecisionTest(StoreCase):
 
 
 class GroupRoleGrantTest(unittest.IsolatedAsyncioTestCase):
-    async def _change(self, *names):
+    async def _change(self, *accounts):
         role = FakeRole(name="A조")
         joined, holder, left, other_team = _member(20, "새선수"), _member(21, "새선수2"), _member(22, "나"), _member(23, "취소팀원")
         joined.roles = []
@@ -959,18 +961,18 @@ class GroupRoleGrantTest(unittest.IsolatedAsyncioTestCase):
         service = DiscordService(processor=SimpleNamespace(client=None), team_data_manager=SimpleNamespace())
         service._apply_role_updates = AsyncMock(return_value=[])
 
-        await service.change_group_role(guild, 'A', *names)
+        await service.change_group_role(guild, 'A', *accounts)
 
         return [(member.id, bool(add)) for member, _, add in service._apply_role_updates.await_args.args[0]]
 
     async def test_roster_change_grants_the_role_and_takes_none_away(self):
-        self.assertEqual(await self._change(["새선수", "새선수2"]), [(20, True)])
+        self.assertEqual(await self._change({"20", "21"}), [(20, True)])
 
     async def test_replaced_team_loses_the_role_and_other_teams_keep_it(self):
-        self.assertEqual(await self._change(["새선수", "새선수2"], ["나", "새선수2"]), [(20, True), (22, False)])
+        self.assertEqual(await self._change({"20", "21"}, {"22", "21"}), [(20, True), (22, False)])
 
-    async def test_member_listed_under_another_name_in_the_group_keeps_the_role(self):
-        self.assertEqual(await self._change([], ["user22", "취소팀원"], ["나"]), [(23, False)])
+    async def test_member_of_another_team_in_the_group_keeps_the_role(self):
+        self.assertEqual(await self._change(set(), {"22", "23"}, {"22"}), [(23, False)])
 
 
 if __name__ == '__main__':

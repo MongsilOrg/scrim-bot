@@ -10,10 +10,10 @@ from commands.ui.warning_modals import REASON_TYPE, send_sanction_dm
 from utils.scrim_history import record_assignment
 from config.logging_config import get_logger
 from config.settings import settings
-from models import role_requests, user_team_cache
+from models import role_requests, team_accounts, user_team_cache
 from models.team_data import TeamData
 from services import alerts
-from utils.helpers import build_member_lookup, get_current_kst_time, get_group_role_mention
+from utils.helpers import get_current_kst_time, get_group_role_mention
 from utils.layout_helpers import info_view, inline_code, send_error_message, update_temp_message, warning_view
 from utils.validators import (
     build_team_mmr_line,
@@ -213,6 +213,9 @@ async def _update_mmr_background(team_data_manager: "TeamDataManager", channel) 
         logger.error(f"[팀파이프라인] MMR 메시지 업데이트 실패: {e}", exc_info=True)
 
 
+NOT_TEAM_ACCOUNT_TEXT = "이 팀의 신청자와 팀원만 수정할 수 있습니다."
+
+
 async def process_team_registration(
     interaction: discord.Interaction,
     team_data: TeamData,
@@ -321,6 +324,12 @@ async def process_team_edit(
         team_processor = BotManager.get_instance().get_team_processor()
 
         if not is_roster_change:
+            # 창을 열어 둔 사이 팀이 바뀔 수 있어 제출할 때 다시 확인. 없어진 팀은 replace_team이 안내
+            current = team_data_manager.get_team_data(original_team_name)
+            if current and not team_data_manager.is_team_account(current, user_id):
+                logger.warning(f"[팀수정거부] {original_team_name} | 사유: 팀 계정 아님 | 요청자: {interaction.user}")
+                await update_temp_message(temp_message, NOT_TEAM_ACCOUNT_TEXT, discord.Color.red())
+                return
             if not await _validate_inputs(new_team_data, temp_message):
                 return
 
@@ -402,7 +411,7 @@ async def process_team_edit(
             if targets:
                 granted: List[str] = []
                 sanction_line = await apply_roster_warnings(
-                    interaction, original_team_name, targets, warning_reason, granted=granted,
+                    interaction, original_team_data, targets, warning_reason, granted=granted,
                 )
                 role_requests.mark_roster_sanctioned(granted)
             if sanction_line:
@@ -454,7 +463,7 @@ ROSTER_NOT_CHANGED_TEXT = "로스터를 바꾸지 못했습니다.\n로스터 �
 
 
 async def substitute_players(
-    interaction: discord.Interaction, group_letter: str, team_name: str, out: List[str], subs: List[str],
+    interaction: discord.Interaction, group_letter: str, team_name: str, out: List[str], subs: List[discord.Member],
 ) -> str:
     """권한 신청 승인: 출전하지 않는 선수를 빼고 대타를 넣음. 반환: 운영진에게 알릴 문제, 없으면 빈 문자열."""
     try:
@@ -464,8 +473,10 @@ async def substitute_players(
         if original is None or not set(out) <= set(original.players):
             return ROSTER_NOT_CHANGED_TEXT
 
-        players = [player for player in original.players if player not in out] + subs
-        new_team = dataclasses.replace(original, players=players, updated_at=get_current_kst_time())
+        names = [member.display_name for member in subs]
+        players = [player for player in original.players if player not in out] + names
+        accounts = {normalize_nickname_for_comparison(member.display_name): [str(member.id)] for member in subs}
+        new_team = dataclasses.replace(original, players=players, accounts=accounts, updated_at=get_current_kst_time())
         fetched_mmr = await _fetch_team_mmr_or(team_processor, new_team, 0.0)
         # 조편성이 끝난 뒤라 MMR은 표시에만 쓰임, 조회에 실패해도 대타가 조 채널에 들어가야 함
         new_mmr = fetched_mmr or original.mmr
@@ -483,7 +494,7 @@ async def substitute_players(
         await update_group_announcement(group_letter)
         if fetched_mmr:
             return ""
-        return f"MMR을 조회하지 못했습니다.\n로스터 변경에서 닉네임을 확인해주세요: {', '.join(subs)}"
+        return f"MMR을 조회하지 못했습니다.\n로스터 변경에서 닉네임을 확인해주세요: {', '.join(names)}"
     except Exception as e:
         logger.error(f"[권한신청] 로스터 변경 실패 - 팀: {team_name}: {e}", exc_info=True)
         return ROSTER_NOT_CHANGED_TEXT
@@ -656,11 +667,11 @@ async def _update_changed_team(
             return
 
         changed_index = None
-        previous = set()
+        previous = None
         for i, (team_name, team_data, mmr) in enumerate(current_teams):
             if team_name == original_team_name:
                 changed_index = i
-                previous = {normalize_nickname_for_comparison(member) for member in team_data.all_members}
+                previous = team_data
                 break
 
         if changed_index is None:
@@ -683,17 +694,17 @@ async def _update_changed_team(
 
         team_processor = BotManager.get_instance().get_team_processor()
         if grant_roles:
-            joined = [
+            before = {normalize_nickname_for_comparison(member) for member in previous.all_members}
+            joined = team_accounts.account_ids(updated_team_data, [
                 member for member in updated_team_data.all_members
-                if normalize_nickname_for_comparison(member) not in previous
-            ]
+                if normalize_nickname_for_comparison(member) not in before
+            ])
             # 선수 교체로 빠진 선수는 조 역할을 유지, 팀이 통째로 바뀌면 이전 팀은 회수
-            staying = [member for _, team_data, _ in group_teams for member in team_data.all_members]
-            left = previous if revoke_previous else ()
+            staying = set().union(*(team_accounts.account_ids(team_data) for _, team_data, _ in group_teams))
+            left = team_accounts.account_ids(previous) if revoke_previous else set()
             if left:
                 # 다른 팀의 스태프로 승인된 사람은 로스터에 없어도 조에 남음
-                approved = role_requests.approved_members(group_letter, except_team=original_team_name)
-                staying += [member.name for member in map(guild.get_member, approved) if member]
+                staying |= {str(user_id) for user_id in role_requests.approved_members(group_letter, except_team=original_team_name)}
             await team_processor.discord_service.change_group_role(guild, group_letter, joined, left, staying)
 
         await team_processor.discord_service.rename_group_voice_channel(
@@ -779,29 +790,34 @@ async def update_group_announcement(group_letter: str) -> None:
 
 async def apply_roster_warnings(
     interaction: discord.Interaction,
-    original_team_name: str,
+    original_team: TeamData,
     original_players: List[str],
     reason: str,
     *,
     kind: str = REASON_TYPE["대타"],
     granted: Optional[List[str]] = None,
 ) -> str:
-    """반환: 결과 카드에 추가할 제재 부여 결과, 처리 실패면 실패 안내 문구. granted에는 제재를 받은 선수를 담음."""
+    """반환: 결과 카드에 추가할 제재 부여 결과, 처리 실패면 실패 안내 문구. original_team은 선수가 빠지기 전의 팀이고 granted에는 제재를 받은 선수를 담음."""
     try:
         admin_name = interaction.user.display_name or interaction.user.name
         warning_manager = BotManager.get_instance().get_warning_manager()
 
         client = BotManager.get_instance().get_client()
         guild = client.get_guild(settings.GUILD_ID) if client else None
-        member_map = build_member_lookup(guild)
+        team_accounts.fill(guild, [original_team])
 
         success_count = 0
         fail_names = []
         no_dm_names = []
 
         for player in original_players:
-            discord_member = member_map.get(normalize_nickname_for_comparison(player))
-            target_id = str(discord_member.id) if discord_member else ""
+            accounts = team_accounts.account_ids(original_team, [player])
+            if len(accounts) > 1:
+                # 이름이 같은 다른 사람이 제재를 받지 않게 운영진이 대상을 고름
+                fail_names.append(player)
+                continue
+            target_id = next(iter(accounts), "")
+            discord_member = guild.get_member(int(target_id)) if guild and target_id else None
             target_name = discord_member.display_name if discord_member else player
 
             success, message, auto_warning, converted_cautions = await warning_manager.add_warning(
@@ -833,7 +849,7 @@ async def apply_roster_warnings(
         if no_dm_names:
             result_text += f"\nDM을 보내지 못했습니다.\n대상자에게 직접 알려주세요: {', '.join(no_dm_names)}"
 
-        logger.info(f"[로스터주의] {original_team_name} - {result_text}, 사유: {reason}")
+        logger.info(f"[로스터주의] {original_team.name} - {result_text}, 사유: {reason}")
         return result_text
 
     except Exception as e:

@@ -8,11 +8,12 @@ import discord
 from bot.manager import BotManager
 from config.logging_config import get_logger
 from config.settings import settings
-from services import labs_logs
+from services import alerts, labs_logs
 from utils.helpers import build_member_lookup, effective_scrim_date, get_current_kst_time
-from utils.layout_helpers import format_kr_date
-from utils.validators import member_name_keys, normalize_nickname_for_comparison, normalize_team_name
+from utils.layout_helpers import format_kr_date, inline_code, warning_view
+from utils.validators import normalize_nickname_for_comparison, normalize_team_name
 
+from . import team_accounts
 from .team_data import TeamData
 from .warning_manager import MASTERS_NOT_DEDUCTED
 from .team_backup import TeamBackup
@@ -37,6 +38,10 @@ PHASE_CANCELLED = 'cancelled'
 _dashboard_refresh_hook: Optional[Callable[[], None]] = None
 
 
+def _mentions(user_ids: Iterable[str]) -> str:
+    return ' '.join(f"<@{user_id}>" for user_id in user_ids)
+
+
 def set_dashboard_refresh_hook(hook: Optional[Callable[[], None]]) -> None:
     global _dashboard_refresh_hook
     _dashboard_refresh_hook = hook
@@ -52,7 +57,6 @@ class TeamDataManager:
         self.client = client
         self._teams_lock = asyncio.Lock()
         self.teams: Dict[str, TeamData] = {}
-        self.team_by_member: Dict[str, str] = {}
         self.scrim_day: Optional[int] = None
         self.scrim_month: Optional[int] = None
         self.auto_assignment_task: Optional[asyncio.Task] = None
@@ -63,6 +67,7 @@ class TeamDataManager:
         self.cancel_message_id: Optional[int] = None
         self._pending_tasks: set = set()
         self._kept_tasks: set = set()
+        self._reported_names: set = set()
         self.groups: Optional[List[List[Tuple[str, TeamData, float]]]] = None
         self.group_message_ids: Dict[str, int] = {}
         self.dashboard_message_id: Optional[int] = None
@@ -154,20 +159,69 @@ class TeamDataManager:
         self._mmr_dirty = True
         self.save_backup()
 
-    def _update_member_index(self, team_name: str, team: TeamData) -> None:
-        self._remove_member_index(team_name, team)
-        self._add_member_index(team_name, team)
+    def _guild(self) -> Optional[discord.Guild]:
+        return self.client.get_guild(settings.GUILD_ID) if self.client else None
 
-    def _remove_member_index(self, team_name: str, team: TeamData) -> None:
-        for member in team.all_members:
-            key = normalize_nickname_for_comparison(member)
-            if self.team_by_member.get(key) == team_name:
-                self.team_by_member.pop(key, None)
+    def fill_accounts(self) -> None:
+        """계정이 비어 있는 이름을 채움. 계정을 저장하기 전에 만든 백업과, 신청 때 서버에 없던 이름이 해당"""
+        grouped = [team for group in self.groups or [] for _, team, _ in group]
+        matches = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped])
+        if matches:
+            self.save_backup()
+            self._report_same_names(matches)
 
-    def _add_member_index(self, team_name: str, team: TeamData) -> None:
-        for member in team.all_members:
-            key = normalize_nickname_for_comparison(member)
-            self.team_by_member[key] = team_name
+    def _report_same_names(self, matches: List[team_accounts.Match], *, check_restriction: bool = True) -> None:
+        """이름이 겹치거나 참가가 제한된 선수와 이름이 같으면 막지 않고 운영진에게 확인을 요청"""
+        if not matches:
+            return
+        try:
+            self._send_same_names(matches, check_restriction)
+        except Exception as e:
+            logger.error(f"[팀데이터] 같은 이름 알림 실패: {e}", exc_info=True)
+
+    def _send_same_names(self, matches: List[team_accounts.Match], check_restriction: bool) -> None:
+        overlaps, restricted = [], []
+        warning_manager = BotManager.get_instance().get_warning_manager()
+        now = get_current_kst_time()
+        check_time = datetime.combine(effective_scrim_date(now), now.timetz())
+        for match in matches:
+            if len(match.same_name) > 1:
+                dropped = [user_id for user_id in match.same_name if user_id not in match.accepted]
+                line = f"{inline_code(match.name)} {_mentions(match.accepted)}"
+                overlaps.append((match, line + (f", 제외 {_mentions(dropped)}" if dropped else "")))
+            if not check_restriction:
+                continue
+            for user_id in [*match.same_name, None]:
+                found, until = warning_manager.is_restricted(user_id, match.name, check_time)
+                if found:
+                    who = f" {_mentions([user_id])}" if user_id else ""
+                    restricted.append((match, f"{inline_code(match.name)}{who} {format_kr_date(until)}까지"))
+                    break
+
+        for rows, title, head, tail in (
+            (overlaps, "같은 이름 확인", "명단의 이름과 같은 계정이 여럿입니다.", "팀원이 아닌 계정이 있는지 확인해주세요."),
+            (restricted, "참가 제한 확인", "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", "같은 사람인지 확인해주세요."),
+        ):
+            # 재신청마다 같은 알림이 되풀이되지 않게 봇이 켜진 동안 한 번만 보냄
+            lines = []
+            for match, line in rows:
+                key = (title, normalize_nickname_for_comparison(match.name), frozenset(match.same_name))
+                if key not in self._reported_names:
+                    self._reported_names.add(key)
+                    lines.append(f"{inline_code(match.team)} {line}")
+            if lines:
+                self.spawn_task(alerts.send(
+                    self.client, warning_view("\n".join([head, *lines, tail]), title=title),
+                ), keep=True)
+
+    def report_restricted(self, team_name: str, members: List[discord.Member]) -> None:
+        """대타와 스태프 신청의 제한 확인은 서버 별명으로 하므로 고른 계정의 참가가 제한되어 있으면 알림"""
+        self._report_same_names([
+            team_accounts.Match(team_name, member.display_name, [str(member.id)], [str(member.id)]) for member in members
+        ])
+
+    def is_team_account(self, team: TeamData, user_id: str) -> bool:
+        return team.user_id == user_id or user_id in team_accounts.account_ids(team)
 
     async def reset_team_data(self) -> None:
         try:
@@ -187,7 +241,6 @@ class TeamDataManager:
             self._pending_tasks.clear()
 
             self.teams.clear()
-            self.team_by_member.clear()
             self.last_auto_assignment = None
 
             self.auto_assignment_task = None
@@ -287,9 +340,7 @@ class TeamDataManager:
         check_time = datetime.combine(effective_scrim_date(current_time), current_time.timetz())
 
         # 닉네임만으로 검사하면 개명으로 우회 가능
-        client = self.client
-        guild = client.get_guild(settings.GUILD_ID) if client else None
-        member_map = build_member_lookup(guild)
+        member_map = build_member_lookup(self._guild())
 
         found = []
         for member in member_names:
@@ -355,12 +406,12 @@ class TeamDataManager:
                     return False, reason
 
                 team.user_id = str(user.id)
+                matches = team_accounts.fill(self._guild(), [team], applicant_id=team.user_id)
                 self.teams[team_name] = team
-
-                self._update_member_index(team_name, team)
                 self._mmr_dirty = True
 
             self.save_backup()
+            self._report_same_names(matches)
             self.request_dashboard_refresh()
             return True, ""
 
@@ -374,10 +425,6 @@ class TeamDataManager:
             async with self._teams_lock:
                 if team_name not in self.teams:
                     return False, "이미 취소된 팀입니다."
-
-                team = self.teams[team_name]
-
-                self._remove_member_index(team_name, team)
 
                 del self.teams[team_name]
                 self._mmr_dirty = True
@@ -396,9 +443,9 @@ class TeamDataManager:
             if team_data.user_id == user_id:
                 return team_name
         if member is not None:
-            for name_key in member_name_keys(member):
-                team_name = self.team_by_member.get(name_key)
-                if team_name:
+            self.fill_accounts()
+            for team_name, team_data in self.teams.items():
+                if user_id in team_accounts.account_ids(team_data):
                     return team_name
         return None
 
@@ -479,20 +526,22 @@ class TeamDataManager:
                 logger.info(f"[팀데이터] 교체 거부 - 이미 있는 팀명: {new_team.name}")
                 return False, f"이미 신청된 팀명입니다: **{new_team.name}**\n다른 팀명을 입력해주세요."
 
-            old_team = self.teams[old_team_name]
-            self._remove_member_index(old_team_name, old_team)
+            previous = [self.teams[name] for name in (reserve, old_team_name) if name]
+            team_accounts.carry(new_team, previous, self._guild())
+            matches = team_accounts.fill(self._guild(), [new_team], applicant_id=new_team.user_id or '')
+
             del self.teams[old_team_name]
             if reserve:
                 logger.info(f"[팀데이터] 예비팀 교체 - {old_team_name} 자리에 {reserve}")
-                self._remove_member_index(reserve, self.teams[reserve])
                 del self.teams[reserve]
                 self.unverified_teams.discard(old_team_name)
 
             self.teams[new_team.name] = new_team
             new_team.mmr = new_mmr
-            self._add_member_index(new_team.name, new_team)
             self._mmr_dirty = True
         self.save_backup()
+        # 조편성 뒤 로스터 변경은 결과 카드가 참가 제한을 이미 표시
+        self._report_same_names(matches, check_restriction=enforce_rules)
         if enforce_rules:
             self.request_dashboard_refresh()
         return True, ""

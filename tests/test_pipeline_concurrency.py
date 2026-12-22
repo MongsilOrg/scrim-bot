@@ -12,7 +12,8 @@ def make_manager(teams=None, *, started=False) -> TeamDataManager:
     mgr = TeamDataManager.__new__(TeamDataManager)
     mgr._teams_lock = asyncio.Lock()
     mgr.teams = {}
-    mgr.team_by_member = {}
+    mgr.client = None
+    mgr._reported_names = set()
     mgr._mmr_dirty = False
     mgr.groups = None
     mgr.unverified_teams = set()
@@ -22,7 +23,6 @@ def make_manager(teams=None, *, started=False) -> TeamDataManager:
     mgr.save_backup = lambda: None
     for name, team in (teams or {}).items():
         mgr.teams[name] = team
-        mgr._add_member_index(name, team)
     return mgr
 
 
@@ -130,9 +130,6 @@ class ReplaceTeamRulesTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(ok)
         self.assertEqual(sorted(mgr.teams), ['베타팀', '예비팀 '])
-        self.assertEqual(mgr.team_by_member, {
-            'b1': '베타팀', 'b2': '베타팀', 'b3': '베타팀', 's1': '예비팀 ', 's2': '예비팀 ', 's4': '예비팀 ',
-        })
         self.assertEqual(mgr.unverified_teams, set())
 
     async def test_roster_change_takes_one_player_from_reserve(self):
@@ -146,9 +143,6 @@ class ReplaceTeamRulesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mgr.teams['알파팀'].players, ['a1', 'a2', 's1'])
         self.assertEqual(spare.players, ['s1', 's2', 's3'])
         self.assertEqual([team.name for team in mgr.reserve_teams()], ['예비팀'])
-        self.assertEqual(mgr.team_by_member['s1'], '알파팀')
-        mgr._remove_member_index('예비팀', spare)
-        self.assertEqual(mgr.team_by_member['s1'], '알파팀')
 
     async def test_reserve_teams_are_sorted_by_mmr(self):
         mgr = self._grouped()

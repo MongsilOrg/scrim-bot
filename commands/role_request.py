@@ -418,6 +418,9 @@ async def _submit(interaction: discord.Interaction, request: dict, *, roster_sta
             await send_response(interaction, error_view("신청을 올리지 못했습니다.\n다시 신청해주세요."))
             return
         role_requests.add(message.id, request)
+    BotManager.get_instance().get_team_data_manager().report_restricted(
+        request['team'], _present_members(interaction.guild, request),
+    )
     _record(interaction, request)
     logger.info(
         f"[권한신청] {TITLES[request['kind']]} 신청 - {request['letter']}조 {request['team']}, "
@@ -477,16 +480,16 @@ async def _ask_note(interaction: discord.Interaction, action: str) -> None:
     await interaction.response.send_modal(NoteModal(action, request['kind']))
 
 
-def _sub_names(guild: discord.Guild, request: dict) -> List[str]:
-    """대타와 스태프의 서버 별명. 로스터에는 게임 닉네임을 넣으므로 서버에 없으면 알 수 없음"""
+def _present_members(guild: discord.Guild, request: dict) -> List[discord.Member]:
+    """신청한 대타와 스태프. 로스터에는 서버 별명을 넣으므로 서버에 없는 사람은 뺌"""
     members = [guild.get_member(user_id) for user_id in request['members']]
-    return [member.display_name for member in members if member]
+    return [member for member in members if member]
 
 
 def _approval_block(guild: discord.Guild, request: dict) -> str:
     if _roster_changed(request):
         return "로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요."
-    if request['kind'] == SUB and len(_sub_names(guild, request)) != len(request['members']):
+    if request['kind'] == SUB and len(_present_members(guild, request)) != len(request['members']):
         return "대타가 서버에 없어 승인할 수 없습니다.\n거절해주세요."
     return ''
 
@@ -517,13 +520,13 @@ async def _close(interaction: discord.Interaction, action: str, note: str) -> No
     async with _decision_lock:
         pending = _pending(interaction.message.id)
         block = _approval_block(guild, pending) if pending and action != REJECT else ''
-        names = _sub_names(guild, pending) if pending else []
+        members = _present_members(guild, pending) if pending else []
         request = pending and not block and role_requests.close(
             interaction.message.id,
             REJECTED if action == REJECT else APPROVED,
             sanction=pending['sanction'] if action == APPROVE else None,
             note=note,
-            names=() if action == REJECT else names,
+            names=() if action == REJECT else [member.display_name for member in members],
         )
     if block:
         await send_response(interaction, error_view(block))
@@ -542,11 +545,13 @@ async def _close(interaction: discord.Interaction, action: str, note: str) -> No
         return
 
     notes = []
+    # 로스터를 바꾸면 빠진 선수의 계정이 팀에 남지 않아 제재 대상은 바꾸기 전 팀에서 찾음
+    original_team = BotManager.get_instance().get_team_data_manager().get_team_data(request['team'])
     failed = await _grant_roles(guild, request)
     if failed:
         notes.append(f"조 역할을 부여하지 못했습니다.\n직접 부여해주세요: {_mentions(failed)}")
     if request['kind'] == SUB:
-        problem = await substitute_players(interaction, request['letter'], request['team'], request['out'], names)
+        problem = await substitute_players(interaction, request['letter'], request['team'], request['out'], members)
         if problem:
             notes.append(problem)
     else:
@@ -557,7 +562,7 @@ async def _close(interaction: discord.Interaction, action: str, note: str) -> No
         targets = [name for name in request['out'] if normalize_nickname_for_comparison(name) not in done]
         if targets:
             notes.append(await apply_roster_warnings(
-                interaction, request['team'], targets, reason, kind=request['sanction'],
+                interaction, original_team, targets, reason, kind=request['sanction'],
             ))
         if len(targets) < len(request['out']):
             notes.append(ALREADY_SANCTIONED_TEXT)

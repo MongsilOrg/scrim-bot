@@ -1,6 +1,6 @@
 import asyncio
 import time
-from typing import Iterable, List, Optional, Tuple, TYPE_CHECKING
+from typing import List, Optional, Set, Tuple, TYPE_CHECKING
 
 import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
@@ -9,14 +9,13 @@ from commands.ui.roster_views import GroupRosterView, build_rest_day_guide_view
 from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
-from models import role_requests
+from models import role_requests, team_accounts
 from services import alerts
 from services.notion_api import get_server_info
 from utils.helpers import (
     get_current_kst_time, get_group_letter,
     get_group_role_mention,
 )
-from utils.validators import member_name_keys, normalize_nickname_for_comparison
 
 if TYPE_CHECKING:
     from models.team_data_manager import TeamDataManager
@@ -249,19 +248,10 @@ class DiscordService:
             return False
 
     @staticmethod
-    def _team_participants(teams: List[Tuple[str, "TeamData", float]]) -> set:
-        participants = set()
-        for team_name, team_data, _ in teams:
-            participants.update(normalize_nickname_for_comparison(member) for member in team_data.all_members)
-        return participants
-
-    @staticmethod
     def _build_role_updates(guild: discord.Guild, group_roles: dict, participants_by_letter: dict) -> list:
         role_values = set(group_roles.values())
         role_updates = []
         for member in guild.members:
-            member_keys = member_name_keys(member)
-
             current_group_roles = set(role for role in member.roles if role in role_values)
             roles_to_add = set()
 
@@ -269,7 +259,7 @@ class DiscordService:
                 role = group_roles.get(group_letter)
                 if not role:
                     continue
-                if member_keys & participants:
+                if str(member.id) in participants:
                     roles_to_add.add(role)
 
             roles_to_remove = current_group_roles - roles_to_add
@@ -342,7 +332,9 @@ class DiscordService:
                 group_letter = chr(65 + group_idx)
                 if group_letter not in today_participants:
                     continue
-                today_participants[group_letter] |= self._team_participants(group)
+                teams = [team_data for _, team_data, _ in group]
+                team_accounts.fill(guild, teams)
+                today_participants[group_letter].update(*map(team_accounts.account_ids, teams))
 
             role_updates = self._build_role_updates(guild, group_roles, today_participants)
             applying = time.monotonic()
@@ -356,8 +348,8 @@ class DiscordService:
             await self._alert("조 역할을 바꾸지 못했습니다.\n참가자의 조 역할을 직접 확인해 주시기 바랍니다.", "조 역할")
 
     async def change_group_role(
-        self, guild: discord.Guild, group_letter: str, joined: Iterable[str],
-        left: Iterable[str] = (), staying: Iterable[str] = (),
+        self, guild: discord.Guild, group_letter: str, joined: Set[str],
+        left: Set[str] = frozenset(), staying: Set[str] = frozenset(),
     ) -> None:
         """joined에게 부여하고, left 가운데 조에 남는 staying이 아닌 사람에게서 회수.
 
@@ -370,17 +362,13 @@ class DiscordService:
                 logger.error(f"[Discord] 역할을 찾을 수 없음 - 역할: {role_name}")
                 return
 
-            grant = {normalize_nickname_for_comparison(nickname) for nickname in joined}
-            revoke = {normalize_nickname_for_comparison(nickname) for nickname in left}
-            # 한 사람이 팀마다 다른 이름(별명, 계정명)으로 적힐 수 있어 멤버 단위로 거름
-            keep = grant | {normalize_nickname_for_comparison(nickname) for nickname in staying}
             role_updates = []
             for member in guild.members:
-                keys = member_name_keys(member)
-                if keys & grant:
+                user_id = str(member.id)
+                if user_id in joined:
                     if group_role not in member.roles:
                         role_updates.append((member, set(), {group_role}))
-                elif keys & revoke and not keys & keep and group_role in member.roles:
+                elif user_id in left and user_id not in staying and group_role in member.roles:
                     role_updates.append((member, {group_role}, set()))
             failed = await self._apply_role_updates(role_updates)
 

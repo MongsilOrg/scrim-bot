@@ -119,7 +119,6 @@ class TeamBackup:
             mgr.groups = groups
             for name, team in teams.items():
                 mgr.teams[name] = team
-                mgr._add_member_index(name, team)
 
             logger.info(
                 f"[팀데이터] 백업에서 {len(teams)}개 팀 복구 완료, "

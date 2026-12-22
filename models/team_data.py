@@ -17,6 +17,8 @@ class TeamData:
     updated_at: Optional[datetime] = None
     is_seed: bool = False
     seed_name: Optional[str] = None
+    # 정규화한 이름마다 신청할 때 정한 디스코드 계정 ID
+    accounts: Dict[str, List[str]] = field(default_factory=dict)
     
     def __post_init__(self):
         if self.created_at is None:
@@ -36,6 +38,7 @@ class TeamData:
             'mmr': self.mmr,
             'is_seed': self.is_seed,
             'seed_name': self.seed_name,
+            'accounts': self.accounts,
         }
         if self.mmr_updated_at:
             result['mmr_updated_at'] = self.mmr_updated_at.isoformat()
@@ -56,6 +59,7 @@ class TeamData:
         team.mmr = data.get('mmr', 0.0)
         team.is_seed = data.get('is_seed', False)
         team.seed_name = data.get('seed_name')
+        team.accounts = data.get('accounts') or {}
         for attr in ('mmr_updated_at', 'created_at', 'updated_at'):
             val = data.get(attr)
             if val:

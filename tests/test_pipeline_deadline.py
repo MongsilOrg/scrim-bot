@@ -13,7 +13,8 @@ def make_manager(*, started=False, scrim_day=6) -> TeamDataManager:
     mgr.scrim_day = scrim_day
     mgr.scrim_month = 10
     mgr.teams = {}
-    mgr.team_by_member = {}
+    mgr.groups = None
+    mgr.client = None
     return mgr
 
 

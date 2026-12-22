@@ -41,7 +41,9 @@ class SubstituteTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(target.stop)
 
     async def _substitute(self):
-        return await team_pipeline.substitute_players(mock.Mock(), "A", "Team ER", ["나", "라"], ["대타닉"])
+        return await team_pipeline.substitute_players(
+            mock.Mock(), "A", "Team ER", ["나", "라"], [mock.Mock(id=77, display_name="대타닉")],
+        )
 
     async def test_absent_players_leave_and_the_sub_joins_the_roster(self):
         self.assertEqual(await self._substitute(), "")
@@ -50,6 +52,7 @@ class SubstituteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((name, mmr), ("Team ER", 7200.0))
         self.assertEqual(self.manager.replace_team.await_args.kwargs, {'enforce_rules': False})
         self.assertEqual(saved.players, ["가", "다", "대타닉"])
+        self.assertEqual(saved.accounts, {"대타닉": ["77"]})
         self.assertEqual(
             (saved.staff, saved.user_id, saved.is_seed, saved.created_at, saved.updated_at),
             (["코치"], "10", True, self.original.created_at, NOW),
@@ -104,19 +107,16 @@ class SubstituteTest(unittest.IsolatedAsyncioTestCase):
 
 
 class GroupRoleSyncTest(unittest.IsolatedAsyncioTestCase):
-    async def _update(self, approved=(), **options):
-        team = TeamData(name="Team ER", players=["가", "다", "대타닉"])
+    async def _update(self, approved=frozenset(), **options):
+        team = TeamData(name="Team ER", players=["가", "다", "대타닉"], accounts={"가": ["1"], "다": ["3"], "대타닉": ["4"]})
+        before = TeamData(name="Team ER", players=["가", "나", "다"], accounts={"가": ["1"], "나": ["2"], "다": ["3"]})
         bot = mock.Mock()
         manager = bot.get_team_data_manager.return_value
-        manager.groups = [[("Team ER", TeamData(name="Team ER", players=["가", "나", "다"]), 7000.0)]]
+        manager.groups = [[("Team ER", before, 7000.0)]]
         manager.teams = {"Team ER": team}
         service = bot.get_team_processor.return_value.discord_service
         service.change_group_role = mock.AsyncMock()
         service.rename_group_voice_channel = mock.AsyncMock()
-        bot.get_client.return_value.get_guild.return_value.get_member = {
-            31: mock.Mock(), 32: None,
-        }.get
-        bot.get_client.return_value.get_guild.return_value.get_member(31).name = "staff31"
         with mock.patch.object(team_pipeline, "BotManager") as manager_class, \
                 mock.patch.object(team_pipeline.role_requests, "approved_members", return_value=approved) as asked, \
                 mock.patch.object(team_pipeline, "_get_group_teams", return_value=manager.groups[0]):
@@ -136,17 +136,17 @@ class GroupRoleSyncTest(unittest.IsolatedAsyncioTestCase):
     async def test_roster_change_by_an_operator_grants_the_role_to_the_players_who_joined(self):
         change = await self._update()
 
-        self.assertEqual(change.await_args.args[1:], ("A", ["대타닉"], (), ["가", "다", "대타닉"]))
+        self.assertEqual(change.await_args.args[1:], ("A", {"4"}, set(), {"1", "3", "4"}))
 
     async def test_replaced_team_loses_the_role(self):
         change = await self._update(revoke_previous=True)
 
-        self.assertEqual(change.await_args.args[1:], ("A", ["대타닉"], {"가", "나", "다"}, ["가", "다", "대타닉"]))
+        self.assertEqual(change.await_args.args[1:], ("A", {"4"}, {"1", "2", "3"}, {"1", "3", "4"}))
 
     async def test_member_approved_for_another_team_of_the_group_keeps_the_role(self):
-        change = await self._update(approved=[31, 32], revoke_previous=True)
+        change = await self._update(approved={31}, revoke_previous=True)
 
-        self.assertEqual(change.await_args.args[4], ["가", "다", "대타닉", "staff31"])
+        self.assertEqual(change.await_args.args[4], {"1", "3", "4", "31"})
 
 
 class RosterChangeSanctionTest(unittest.IsolatedAsyncioTestCase):
@@ -213,10 +213,11 @@ class RosterChangeSanctionTest(unittest.IsolatedAsyncioTestCase):
             side_effect=[(True, "", None, 0), (False, "저장 실패", None, 0)],
         )
         granted = []
-        with mock.patch.object(team_pipeline, "BotManager") as manager_class, \
-                mock.patch.object(team_pipeline, "build_member_lookup", return_value={}):
+        bot.get_client.return_value.get_guild.return_value.members = []
+        team = TeamData(name="Team ER", players=["가", "나", "다", "라"])
+        with mock.patch.object(team_pipeline, "BotManager") as manager_class:
             manager_class.get_instance.return_value = bot
-            line = await team_pipeline.apply_roster_warnings(mock.Mock(), "Team ER", ["다", "라"], "대타", granted=granted)
+            line = await team_pipeline.apply_roster_warnings(mock.Mock(), team, ["다", "라"], "대타", granted=granted)
 
         self.assertEqual(granted, ["다"])
         self.assertIn("1명에게 주의를 부여했습니다.", line)
