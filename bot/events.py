@@ -150,7 +150,11 @@ async def on_message(message: discord.Message) -> None:
         return
     # 라운드 번호는 채널 기록을 읽어 구하므로 운영진이 올렸을 때만 계산
     if isinstance(message.author, discord.Member) and is_admin(message.author):
-        played = await get_round_number(message.channel) - 1
+        try:
+            played = await get_round_number(message.channel) - 1
+        except discord.HTTPException as e:
+            logger.warning(f"[이벤트] 라운드 확인 실패, 1라운드로 기록: {e}")
+            played = 1
         operator_log.record(message.author, group_letter, max(1, played), 'csv')
     if labs_api.linked_today(group_letter):
         client = BotManager.get_instance().get_client()

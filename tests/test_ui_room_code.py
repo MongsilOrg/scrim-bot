@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -68,22 +69,114 @@ def _interaction(channel):
     return interaction
 
 
-class RoundOverflowTest(unittest.IsolatedAsyncioTestCase):
-    async def test_fifth_round_is_refused_without_side_effects(self):
-        channel = MagicMock(spec=discord.TextChannel)
-        channel.id = 1
-        interaction = _interaction(channel)
-        sent = AsyncMock()
-        with patch.object(room_code, "get_group_letter", return_value="A"), \
-                patch.object(room_code, "_can_post_room_code", return_value=True), \
-                patch.object(room_code, "get_round_number", new=AsyncMock(return_value=room_code.settings.TOTAL_ROUNDS + 1)), \
-                patch.object(room_code, "send_response", new=sent), \
-                patch.object(room_code, "get_used_sub_weathers", new=AsyncMock(return_value=[])) as used:
-            await room_code.방코드(interaction, "123456")
+NOW = datetime(2026, 12, 30, 11, 0, tzinfo=timezone.utc)
 
-        used.assert_not_awaited()
+
+def _round_notice(message_id, code, weather="", *, ago=timedelta(minutes=30)):
+    lines = [f"## {message_id}라운드", f"# `{code}`", f"날씨 `비`{f', `{weather}`' if weather else ''}"]
+    children = [SimpleNamespace(content=line) for line in lines]
+    return SimpleNamespace(id=message_id, created_at=NOW - ago, components=[SimpleNamespace(children=children)])
+
+
+class AnnounceRoundTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.channel = MagicMock(spec=discord.TextChannel)
+        self.channel.id = 1
+        room_code._channel_locks.clear()
+        self.notices = []
+        self.read_error = None
+        self.sent = AsyncMock()
+
+        async def read(channel):
+            await asyncio.sleep(0)
+            if self.read_error:
+                raise self.read_error
+            return list(self.notices)
+
+        for target, value in {
+            "get_group_letter": lambda cid: "A", "_can_post_room_code": lambda member, letter: True,
+            "get_group_role_mention": lambda guild, letter: "", "send_response": self.sent, "_today_notices": read,
+        }.items():
+            patcher = patch.object(room_code, target, new=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(room_code.operator_log, "record")
+        self.record = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _enter(self, code):
+        interaction = _interaction(self.channel)
+        interaction.created_at = NOW
+
+        async def post(view, **_):
+            await asyncio.sleep(0)
+            self.notices.append(_round_notice(len(self.notices) + 1, code, ago=timedelta(seconds=2)))
+
+        interaction.followup.send = AsyncMock(side_effect=post)
+        return interaction, room_code.방코드(interaction, code)
+
+    async def test_fifth_round_is_refused_without_side_effects(self):
+        self.notices = [_round_notice(i, "111111") for i in range(room_code.settings.TOTAL_ROUNDS)]
+        interaction, run = self._enter("123456")
+        await run
+
         interaction.followup.send.assert_not_called()
-        self.assertIn(room_code.ROUND_OVERFLOW_TEXT, _view_text(sent.await_args.args[1]))
+        self.record.assert_not_called()
+        self.assertIn(room_code.ROUND_OVERFLOW_TEXT, _view_text(self.sent.await_args.args[1]))
+
+    async def test_unreadable_history_posts_nothing_instead_of_round_one(self):
+        self.read_error = RuntimeError("503")
+        interaction, run = self._enter("123456")
+        with self.assertLogs("scrim-bot", level="ERROR"):
+            await run
+
+        interaction.followup.send.assert_not_called()
+        self.assertIn("라운드를 확인하지 못했습니다", _view_text(self.sent.await_args.args[1]))
+
+    async def test_two_codes_entered_together_get_different_rounds(self):
+        (_, first), (_, second) = self._enter("111111"), self._enter("222222")
+        await asyncio.gather(first, second)
+        self.assertEqual([call.args[2] for call in self.record.call_args_list], [1, 2])
+
+    async def test_same_code_entered_together_is_posted_once(self):
+        (_, first), (_, second) = self._enter("111111"), self._enter("111111")
+        await asyncio.gather(first, second)
+        self.assertEqual(len(self.notices), 1)
+        self.assertIn("방금 공지한 방 코드", _view_text(self.sent.await_args.args[1]))
+
+    async def test_unexpected_error_is_shown_to_the_user(self):
+        self.record.side_effect = RuntimeError("disk")
+        _, run = self._enter("123456")
+        with self.assertLogs("scrim-bot", level="ERROR"):
+            await run
+        self.assertIn("공지하지 못했습니다", _view_text(self.sent.await_args.args[1]))
+
+    async def _pick(self, message_id, index, *, edit_error=None):
+        interaction = _interaction(self.channel)
+        interaction.message.id = message_id
+        interaction.edit_original_response = AsyncMock(side_effect=edit_error)
+        button = room_code.WeatherButton("A", message_id, "123456", "20:00", index)
+        with patch.object(room_code, "_sub_weather_denial", new=AsyncMock(return_value=None)):
+            await button.callback(interaction)
+        return interaction.edit_original_response
+
+    async def test_weather_taken_by_another_round_is_refused(self):
+        self.notices = [_round_notice(1, "111111", "무풍"), _round_notice(2, "222222")]
+        edit = await self._pick(2, 0)
+        edit.assert_not_awaited()
+        self.assertIn("다른 라운드에서 이미 고른 날씨", _view_text(self.sent.await_args.args[1]))
+        (await self._pick(2, 1)).assert_awaited_once()
+
+    async def test_second_click_does_not_replace_the_chosen_weather(self):
+        self.notices = [_round_notice(1, "111111", "무풍")]
+        (await self._pick(1, 1)).assert_not_awaited()
+
+    async def test_failed_weather_edit_is_shown_to_the_user(self):
+        self.notices = [_round_notice(1, "111111")]
+        with self.assertLogs("scrim-bot", level="ERROR"):
+            await self._pick(1, 1, edit_error=RuntimeError("503"))
+        self.record.assert_not_called()
+        self.assertIn("서브 날씨를 표시하지 못했습니다", _view_text(self.sent.await_args.args[1]))
 
 
 class _HistoryChannel:

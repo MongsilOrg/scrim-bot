@@ -18,9 +18,9 @@ class SubWeatherFromChannelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_deleted_notice_frees_weather(self):
         notices = [_notice("날씨: `모래바람`, `무풍`"), _notice("날씨: `비`, `벼락`")]
-        self.assertEqual(await room_code.get_used_sub_weathers(_FakeChannel(notices)), ["무풍", "벼락"])
+        self.assertEqual(room_code.used_sub_weathers(notices), ["무풍", "벼락"])
         # 두 번째 공지를 지우고 다시 올리는 경우
-        self.assertEqual(await room_code.get_used_sub_weathers(_FakeChannel(notices[:1])), ["무풍"])
+        self.assertEqual(room_code.used_sub_weathers(notices[:1]), ["무풍"])
         self.assertEqual(await room_code.get_round_number(_FakeChannel(notices[:1])), 2)
 
 
