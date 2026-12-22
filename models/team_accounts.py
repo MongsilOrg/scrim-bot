@@ -76,13 +76,22 @@ def fill(guild: Optional[discord.Guild], teams: Iterable[TeamData], applicant_id
         for key in member_name_keys(member) & missing.keys():
             same_name.setdefault(key, []).append(member)
 
-    listed = {normalize_nickname_for_comparison(name) for team in teams for name in team.all_members}
+    listed: Dict[str, Set[str]] = {}
+    for team in teams:
+        for name in team.all_members:
+            key = normalize_nickname_for_comparison(name)
+            listed.setdefault(key, set()).update(team.accounts.get(key, ()))
+
+    def elsewhere(member: discord.Member) -> bool:
+        ids = listed.get(normalize_nickname_for_comparison(member.display_name))
+        return ids is not None and (not ids or str(member.id) in ids)
+
     matches = []
     for key, members in same_name.items():
         # 신청자 본인의 이름이면 신청자, 아니면 표시 이름과 사용자명보다 서버 별명이 같은 계정이 우선.
-        # 별명이 명단에 따로 있는 계정은 전역 이름이 같아도 다른 팀원의 이름으로 보지 않음
+        # 별명이 명단에 따로 있는 계정은 전역 이름이 같아도 다른 팀원의 이름으로 보지 않음. 그 별명이 이미 다른 계정으로 정해졌으면 예외
         nicks = [m for m in members if normalize_nickname_for_comparison(m.display_name) == key]
-        candidates = nicks + [m for m in members if normalize_nickname_for_comparison(m.display_name) not in listed]
+        candidates = nicks + [m for m in members if m not in nicks and not elsewhere(m)]
         if not candidates:
             continue
         own = [m for m in candidates if str(m.id) == applicant_id]

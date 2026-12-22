@@ -186,6 +186,15 @@ class SameNameTest(AccountCase):
         self.manager.fill_accounts()
         self.assertEqual(team.accounts['나'], ['2'])
 
+    async def test_player_whose_nickname_belongs_to_another_account_is_found_by_the_global_name(self):
+        team = await self._apply()
+        self.guild.members.append(person(9, '나', global_name='엠나'))
+        team.players.append('엠나')
+
+        self.manager.fill_accounts()
+
+        self.assertEqual((team.accounts['나'], team.accounts['엠나']), (['2'], ['9']))
+
     async def test_restricted_account_with_the_same_name_is_reported_without_a_refusal(self):
         self.guild.members.append(person(9, '나'))
         self.warnings.is_restricted.side_effect = (
