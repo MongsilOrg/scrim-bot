@@ -57,7 +57,7 @@ async def _debounced_dashboard_refresh(delay: float) -> None:
     bot_manager = BotManager.get_instance()
     team_data_manager = bot_manager.get_team_data_manager()
     # 22시 전환 중에는 메시지 ID가 잠시 비어 새 대시보드가 생길 수 있음
-    if not team_data_manager.dashboard_message_id or is_scrim_expired(team_data_manager):
+    if is_scrim_expired(team_data_manager):
         return
     client = bot_manager.get_client()
     channel = client.get_channel(SCRIM_CHANNEL_ID) if client else None

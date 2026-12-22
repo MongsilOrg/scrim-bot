@@ -179,11 +179,11 @@ class DebouncedRefreshTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self._drain(), 1)
         self.refresh.assert_awaited_once_with(self.channel)
 
-    async def test_skips_without_dashboard_message(self):
+    async def test_posts_when_first_message_failed(self):
         self.tdm.dashboard_message_id = None
         self.scrim.request_dashboard_refresh()
         await self._drain()
-        self.refresh.assert_not_awaited()
+        self.refresh.assert_awaited_once_with(self.channel)
 
     async def test_skips_while_transition_pending(self):
         self.scrim.is_scrim_expired.return_value = True
