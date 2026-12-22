@@ -22,6 +22,7 @@ from utils.layout_helpers import error_view, info_view, permission_error_view, s
 logger = get_logger('operator_pick')
 
 DECLINE = 'decline'
+CLOSE_CHECK_SECONDS = 600
 PROMOTED_TEXT = "오늘 진행할 운영진으로 정해졌습니다.\n위 메시지에서 조를 선택해주세요."
 
 _close_task: Optional[asyncio.Task] = None
@@ -292,7 +293,9 @@ async def _close_at_deadline(client: discord.Client) -> None:
     if not pick or pick['closed'] or pick.get('date') != operator_log.scrim_day(now).isoformat():
         return
     deadline = now.replace(hour=PICK_CLOSE_HOUR, minute=0, second=0, microsecond=0)
-    await asyncio.sleep(max(0.0, (deadline - now).total_seconds()))
+    # 한 번에 길게 기다리면 호스트 절전만큼 마감이 밀림
+    while (remaining := (deadline - get_current_kst_time()).total_seconds()) > 0:
+        await asyncio.sleep(min(remaining, CLOSE_CHECK_SECONDS))
     try:
         await close_pick(client)
     except Exception as e:

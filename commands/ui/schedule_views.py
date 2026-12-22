@@ -17,7 +17,7 @@ from services.holidays_api import get_rest_day_info
 from utils import operator_log
 from utils.layout_helpers import (
     check_cooldown,
-    error_view, info_view, success_view,
+    error_view, info_view, success_view, warning_view,
     permission_error_view,
     send_response,
     upsert_persistent_message,
@@ -118,10 +118,10 @@ class ScheduleView(LayoutView):
         super().__init__(timeout=None)
         self.add_item(Container(TextDisplay(content=status_text), accent_colour=Color.blue()))
 
-        self.register_button = Button(label="참가", style=ButtonStyle.primary)
+        self.register_button = Button(label="참가", style=ButtonStyle.primary, custom_id="scrim_schedule_register")
         self.register_button.callback = self.register_callback
 
-        self.absence_button = Button(label="불참", style=ButtonStyle.secondary)
+        self.absence_button = Button(label="불참", style=ButtonStyle.secondary, custom_id="scrim_schedule_absence")
         self.absence_button.callback = self.absence_callback
 
         # 진행 기록은 조 확정 때 자동으로 쌓이고 고치는 곳은 Labs 운영 화면 하나
@@ -267,7 +267,14 @@ async def refresh_dashboard(
 
 
 async def _refresh_schedule_status(interaction: discord.Interaction) -> None:
+    """저장은 끝난 뒤라 갱신 실패를 등록 실패로 안내하지 않음"""
     guild = interaction.guild
     if not guild:
         return
-    await refresh_dashboard(guild)
+    try:
+        await refresh_dashboard(guild)
+    except Exception as e:
+        logger.error(f"[일정] 등록 뒤 현황 갱신 실패: {e}", exc_info=True)
+        await send_response(interaction, warning_view(
+            "등록은 저장했지만 현황에 표시하지 못했습니다.\n다음 등록 때 함께 표시됩니다.", title="현황 갱신",
+        ))

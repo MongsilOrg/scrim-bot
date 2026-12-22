@@ -126,6 +126,126 @@ class AnsweredReminderTest(unittest.IsolatedAsyncioTestCase):
         self.deleted.assert_awaited_once()
 
 
+class ScheduleLoopTest(unittest.IsolatedAsyncioTestCase):
+    """시각을 고정하고 sleep만큼 시계를 돌려 여러 날의 루프를 확인"""
+
+    def setUp(self):
+        self.now = datetime(2026, 12, 25, 21, 0, tzinfo=KST)
+        self.sleeps = []
+        self.mgr = SimpleNamespace(
+            week_start=datetime(2026, 12, 21, tzinfo=KST), week_label="12/21", reminded_week=None,
+            status_channel_id=None, initialize_week=self._initialize,
+        )
+        self.channel = object()
+        guild = SimpleNamespace(get_channel=lambda cid: self.channel)
+        self.client = SimpleNamespace(
+            wait_until_ready=AsyncMock(), is_closed=lambda: self.now >= self.until,
+            get_guild=lambda gid: guild, add_view=MagicMock(),
+        )
+        self.refresh = AsyncMock()
+        bot = SimpleNamespace(get_schedule_manager=lambda: self.mgr)
+        for target, value in {
+            "get_current_kst_time": lambda: self.now, "refresh_dashboard": self.refresh,
+            "delete_old_reminders": AsyncMock(), "refresh_count_since": AsyncMock(), "start_close_task": MagicMock(),
+        }.items():
+            self._patch(patch.object(schedule, target, value))
+        self._patch(patch.object(schedule.BotManager, "get_instance", return_value=bot))
+        self._patch(patch.object(schedule.settings, "NEXT_SCRIM_OPEN_HOUR", 22))
+
+    def _patch(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _initialize(self):
+        self.mgr.week_start += timedelta(days=7)
+        self.opened_at = self.now
+
+    async def _sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += timedelta(seconds=seconds)
+
+    async def _run(self, coro, until):
+        self.until = until
+        with patch.object(schedule.asyncio, "sleep", self._sleep):
+            await coro
+
+    async def test_week_opens_once_on_friday_and_never_sleeps_over_an_hour(self):
+        await self._run(schedule._weekly_reset_loop(self.client), datetime(2027, 1, 1, 21, 0, tzinfo=KST))
+
+        self.assertEqual(self.opened_at, datetime(2026, 12, 25, 22, 0, tzinfo=KST))
+        self.assertEqual(self.mgr.week_start, datetime(2026, 12, 28, tzinfo=KST))
+        self.refresh.assert_awaited_once()
+        self.assertLessEqual(max(self.sleeps), 3600)
+
+    async def test_failed_refresh_is_retried_without_opening_another_week(self):
+        self.refresh.side_effect = [RuntimeError("503"), RuntimeError("503"), None]
+        with self.assertLogs("scrim-bot", level="WARNING") as logs:
+            await self._run(schedule._weekly_reset_loop(self.client), datetime(2026, 12, 26, 0, 0, tzinfo=KST))
+
+        self.assertEqual(self.refresh.await_count, 3)
+        self.assertEqual(self.mgr.week_start, datetime(2026, 12, 28, tzinfo=KST))
+        self.assertEqual([r.levelname for r in logs.records], ["ERROR", "WARNING"])
+
+    async def _remind(self, start, outcomes):
+        self.now = start
+        self.mgr.week_start = datetime(2026, 12, 28, tzinfo=KST)
+        self.sent_at = []
+
+        async def send(client):
+            self.sent_at.append(self.now)
+            if outcomes.pop(0):
+                self.mgr.reminded_week = "2026-12-28"
+
+        with patch.object(schedule, "send_schedule_reminder", send):
+            await self._run(schedule._reminder_loop(self.client), datetime(2026, 12, 28, 1, 0, tzinfo=KST))
+
+    async def test_failed_reminder_is_sent_again_the_same_night(self):
+        await self._remind(datetime(2026, 12, 26, 9, 0, tzinfo=KST), [False, True])
+        at = datetime(2026, 12, 27, 22, 0, tzinfo=KST)
+        self.assertEqual(self.sent_at, [at, at + timedelta(minutes=5)])
+
+    async def test_restart_after_22_sends_the_missed_reminder(self):
+        start = datetime(2026, 12, 27, 22, 40, tzinfo=KST)
+        await self._remind(start, [True])
+        self.assertEqual(self.sent_at, [start])
+
+    async def test_restart_after_sending_does_not_mention_again(self):
+        self.mgr.reminded_week = "2026-12-28"
+        await self._remind(datetime(2026, 12, 27, 22, 40, tzinfo=KST), [])
+        self.assertEqual(self.sent_at, [])
+
+    async def test_tasks_start_even_when_the_dashboard_cannot_be_shown(self):
+        for label, channel, error in (("채널 없음", None, None), ("갱신 실패", object(), RuntimeError("503"))):
+            with self.subTest(label), patch.object(schedule, "_weekly_reset_loop", new=AsyncMock()) as weekly, \
+                    patch.object(schedule, "_reminder_loop", new=AsyncMock()) as reminder, \
+                    self.assertLogs("scrim-bot", level="WARNING"):
+                self.channel, self.refresh.side_effect = channel, error
+                await schedule.setup_schedule_dashboard(self.client)
+                weekly.assert_called_once_with(self.client, True)
+                reminder.assert_called_once()
+                schedule.start_close_task.assert_called()
+                self.assertTrue(self.client.add_view.call_args.args[0].is_persistent())
+
+
+class SaveThenRefreshTest(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_refresh_is_not_reported_as_a_failed_registration(self):
+        modal = schedule_views.AbsenceReasonModal("출장")
+        modal.reason_input = SimpleNamespace(value="출장")
+        mgr = MagicMock()
+        interaction = SimpleNamespace(user=_member(1, "a"), guild=object())
+        with patch.object(schedule_views.BotManager, "get_instance", return_value=SimpleNamespace(get_schedule_manager=lambda: mgr)), \
+             patch.object(schedule_views, "refresh_dashboard", new=AsyncMock(side_effect=RuntimeError("503"))), \
+             patch.object(schedule_views, "send_response", new=AsyncMock()) as sent, \
+             self.assertLogs("scrim-bot", level="ERROR"):
+            await modal.on_submit(interaction)
+
+        mgr.register_schedule.assert_called_once()
+        texts = [call.args[1].children[0].children[0].content for call in sent.await_args_list]
+        self.assertEqual(len(texts), 2)
+        self.assertIn("전체 불참으로 등록했습니다", texts[0])
+        self.assertIn("등록은 저장했지만", texts[1])
+
+
 class WeekOpenTest(unittest.TestCase):
     def test_week_opens_friday_night(self):
         mgr = SimpleNamespace(week_start=datetime(2026, 10, 5, tzinfo=KST))
