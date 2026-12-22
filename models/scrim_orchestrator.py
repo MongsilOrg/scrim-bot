@@ -196,8 +196,7 @@ class ScrimOrchestrator:
             client = team_data_manager.client or BotManager.get_instance().get_client()
             channel = client.get_channel(team_data_manager.scrim_channel_id) if client and team_data_manager.scrim_channel_id else None
             if not channel:
-                logger.error("[조편성] 스크림 채널을 찾을 수 없어 취소 공지 생략")
-                return
+                raise LookupError("스크림 채널 없음")
 
             date_str = format_kr_date(
                 resolve_scrim_date(
@@ -221,6 +220,10 @@ class ScrimOrchestrator:
             logger.info(f"[조편성] 팀 부족 취소 공지 전송 - {team_count}팀")
         except Exception as e:
             logger.error(f"[조편성] 취소 공지 전송 실패: {e}", exc_info=True)
+            await self._alert(
+                "팀 부족으로 스크림을 취소했지만 취소 공지를 보내지 못했습니다.\n"
+                "스크림 채널에 직접 알려주세요.", title="스크림 취소 공지",
+            )
 
     def _rollback_assignment(self) -> None:
         """조편성 감지로 이미 종료된 MMR 루프도 재시작 대상."""
@@ -231,7 +234,8 @@ class ScrimOrchestrator:
             mgr.mmr_update_task = asyncio.create_task(mgr.mmr_update_loop())
             logger.info("[조편성] 실패 롤백 - MMR 갱신 루프 재시작")
 
-    async def _report_assignment_failure(self, reason: str) -> None:
+    async def _report_assignment_failure(self, reason: str, *, delayed: bool = True) -> None:
+        """delayed=False는 조별 공지까지 나가 참가팀에 지연을 알릴 필요가 없는 실패"""
         mgr = self._manager
         client = mgr.client or BotManager.get_instance().get_client()
         if not client:
@@ -247,7 +251,7 @@ class ScrimOrchestrator:
             logger.error(f"[조편성] 운영진 알림 전송 실패: {e}", exc_info=True)
 
         progress = self._today_progress()
-        if progress and STAGE_GLOBAL_NOTICE in progress.get('done', []):
+        if not delayed or (progress and STAGE_GLOBAL_NOTICE in progress.get('done', [])):
             return
         try:
             channel = client.get_channel(mgr.scrim_channel_id) if mgr.scrim_channel_id else None
@@ -333,9 +337,12 @@ class ScrimOrchestrator:
 
         service = BotManager.get_instance().get_team_processor().discord_service
 
+        unsent = []
         if STAGE_GLOBAL_NOTICE not in done:
-            await service.send_global_announcement(guild, groups, unmatched_teams)
-            self._mark_stage(STAGE_GLOBAL_NOTICE)
+            if await service.send_global_announcement(guild, groups, unmatched_teams):
+                self._mark_stage(STAGE_GLOBAL_NOTICE)
+            else:
+                unsent.append("전체 공지")
 
         # 역할 재배정이 공지보다 늦으면 멘션과 채널 권한이 이전 조 멤버에게 적용됨
         if STAGE_ROLES not in done:
@@ -356,19 +363,21 @@ class ScrimOrchestrator:
             try:
                 from commands.operator_pick import post_pick
                 await post_pick(client, guild, [chr(65 + i) for i, group in enumerate(groups) if group])
+                self._mark_stage(STAGE_OPERATORS)
             except Exception as e:
-                # 조 고르기를 올리지 못해도 대회 연결과 조편성 마무리는 진행
+                # 조 고르기를 올리지 못해도 대회 연결은 진행
                 logger.error(f"[조 고르기] 게시 실패: {e}", exc_info=True)
-            self._mark_stage(STAGE_OPERATORS)
+                unsent.append("조 선택 메시지")
 
         if missing:
-            letters = ", ".join(f"{letter}조" for letter in missing)
-            logger.error(f"[조편성] 조별 공지 미전송 - {letters}")
-            await self._report_assignment_failure(f"{letters} 공지를 보내지 못했습니다.")
-            return
-
-        if STAGE_LABS not in done:
+            unsent.append(f"{', '.join(f'{letter}조' for letter in missing)} 공지")
+        elif STAGE_LABS not in done:
             await self._link_labs(guild, groups)
+
+        if unsent:
+            logger.error(f"[조편성] 미전송 - {', '.join(unsent)}")
+            await self._report_assignment_failure(f"{', '.join(unsent)}를 보내지 못했습니다.", delayed=bool(missing))
+            return
 
         mgr.last_auto_assignment = get_current_kst_time()
         mgr.save_backup()
@@ -482,9 +491,9 @@ class ScrimOrchestrator:
         logger.info(f"[Labs] 대회 {result['code']} 연결 - 조: {', '.join(letters)}, Labs 계정 없는 운영진 {len(missing)}명")
         return True
 
-    async def _alert(self, text: str) -> None:
+    async def _alert(self, text: str, *, title: str = "Labs 연결 확인 필요") -> None:
         client = self._manager.client or BotManager.get_instance().get_client()
-        await alerts.send(client, warning_view(text, title="Labs 연결 확인 필요"))
+        await alerts.send(client, warning_view(text, title=title))
 
     async def _send_group_notices(self, guild, service, groups) -> List[str]:
         """조별 공지는 채널을 비운 뒤 보내 다시 보내도 중복이 남지 않음. 반환은 못 보낸 조."""

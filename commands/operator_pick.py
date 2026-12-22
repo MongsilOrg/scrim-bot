@@ -240,18 +240,25 @@ async def _is_rest_day(day) -> bool:
         return day.weekday() not in ACTIVE_DAYS
 
 
+async def _refresh_status(guild: discord.Guild, schedule_mgr) -> None:
+    # 여기서 실패를 올리면 조편성을 다시 실행할 때 이미 올린 조 선택이 지워짐
+    try:
+        await refresh_dashboard(guild, schedule_mgr=schedule_mgr)
+    except Exception as e:
+        logger.warning(f"[조 고르기] 일정 현황 갱신 실패: {e}")
+
+
 async def post_pick(client: discord.Client, guild: discord.Guild, letters: List[str]) -> None:
     schedule_mgr = BotManager.get_instance().get_schedule_manager()
     channel = guild.get_channel(settings.SCHEDULE_CHANNEL_ID)
     if not channel:
-        logger.error(f"[조 고르기] 채널을 찾을 수 없음 - 채널 ID: {settings.SCHEDULE_CHANNEL_ID}")
-        return
+        raise LookupError(f"일정 채널 없음: {settings.SCHEDULE_CHANNEL_ID}")
     confirm_pending(schedule_mgr)
     await _delete_messages(channel, schedule_mgr.pick)
     day = operator_log.scrim_day()
     if not letters or await _is_rest_day(day):
         schedule_mgr.save_backup()
-        await refresh_dashboard(guild, schedule_mgr=schedule_mgr)
+        await _refresh_status(guild, schedule_mgr)
         return
     await refresh_count_since(schedule_mgr)
     schedule_mgr.open_pick(day, letters)
@@ -263,7 +270,7 @@ async def post_pick(client: discord.Client, guild: discord.Guild, letters: List[
     schedule_mgr.save_backup()
     logger.info(f"[조 고르기] 게시 - 조: {', '.join(letters)}, 대상: {', '.join(schedule_mgr.pick['targets'])}")
     start_close_task(client)
-    await refresh_dashboard(guild, schedule_mgr=schedule_mgr)
+    await _refresh_status(guild, schedule_mgr)
 
 
 async def close_pick(client: discord.Client) -> None:

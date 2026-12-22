@@ -538,6 +538,19 @@ class PickFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertIsNone(self.mgr.pick["message_id"])
 
+    async def test_status_failure_keeps_posted_pick(self):
+        operator_pick.refresh_dashboard.side_effect = aiohttp.ClientConnectionError()
+
+        await operator_pick.post_pick(self.client, self.guild, ["A", "B"])
+
+        self.assertEqual(self.mgr.pick["message_id"], 101)
+
+    async def test_missing_channel_is_reported_to_caller(self):
+        self.guild.get_channel.return_value = None
+
+        with self.assertRaises(LookupError):
+            await operator_pick.post_pick(self.client, self.guild, ["A", "B"])
+
     async def test_holiday_posts_no_pick(self):
         self.holidays = {TUESDAY}
 

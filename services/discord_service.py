@@ -32,12 +32,12 @@ class DiscordService:
         self._processor = processor
         self._team_data_manager = team_data_manager
 
-    async def send_global_announcement(self, guild: discord.Guild, groups: List[List], unmatched_teams: List[Tuple[str, "TeamData", float]] = None) -> None:
+    async def send_global_announcement(self, guild: discord.Guild, groups: List[List], unmatched_teams: List[Tuple[str, "TeamData", float]] = None) -> bool:
         try:
             notice_channel = guild.get_channel(settings.NOTICE_CHANNEL_ID)
             if not notice_channel:
                 logger.error("[Discord] 전체 공지 채널을 찾을 수 없음")
-                return
+                return False
 
             date_str = format_kr_date(get_current_kst_time())
 
@@ -83,9 +83,11 @@ class DiscordService:
                 view.add_item(Container(*children, accent_colour=discord.Color.orange()))
 
             await notice_channel.send(view=view, files=files if files else None)
+            return True
 
         except Exception as e:
             logger.error(f"[Discord] 전체 공지 전송 실패: {e}", exc_info=True)
+            return False
 
     def _build_group_notice(self, guild: discord.Guild, group_letter: str, group: List[Tuple[str, "TeamData", float]], message: str, *, has_image: bool):
         role_mention = get_group_role_mention(guild, group_letter)

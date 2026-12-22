@@ -21,14 +21,16 @@ def _kst(hour, minute=0):
 
 
 class FakeService:
-    def __init__(self, mgr, fail_letters=(), fail_roles=False):
+    def __init__(self, mgr, fail_letters=(), fail_roles=False, fail_global=False):
         self.mgr = mgr
         self.fail_letters = set(fail_letters)
         self.fail_roles = fail_roles
+        self.fail_global = fail_global
         self.calls = []
 
     async def send_global_announcement(self, guild, groups, unmatched):
         self.calls.append(('global', [name for name, _, _ in unmatched]))
+        return not self.fail_global
 
     async def handle_discord_roles(self, guild, groups):
         self.calls.append(('roles',))
@@ -212,6 +214,28 @@ class ResumeAssignmentTest(AssignmentHarness):
         self.assertEqual(service.calls, [('clear', 'B'), ('announce', 'B')])
         self.assertEqual(mgr.last_auto_assignment, self.now)
 
+    async def test_failed_global_notice_and_pick_are_resent_alone(self):
+        mgr = self.make_manager()
+        self.use_groups(mgr, 2)
+        self.use_service(mgr, fail_global=True)
+        self.post_pick.side_effect = LookupError("일정 채널 없음")
+        await mgr.start_team_assignment()
+
+        self.assertIsNone(mgr.last_auto_assignment)
+        alert = self.alert_channel.send.await_args.kwargs['view'].children[0].children[0].content
+        self.assertIn("전체 공지, 조 선택 메시지를 보내지 못했습니다.", alert)
+        # 조별 공지는 나갔으므로 참가팀에 지연을 알리지 않음
+        self.scrim_channel.send.assert_not_awaited()
+
+        self.post_pick.reset_mock(side_effect=True)
+        service = self.use_service(mgr)
+        self.assertTrue(mgr._orchestrator.rerun_team_assignment()[0])
+        await asyncio.gather(*mgr._pending_tasks)
+
+        self.assertEqual(service.names(), ['global'])
+        self.post_pick.assert_awaited_once()
+        self.assertEqual(mgr.last_auto_assignment, self.now)
+
     async def test_state_without_stage_record_is_treated_as_done(self):
         mgr = self.make_manager()
         self.use_groups(mgr, 2)
@@ -281,6 +305,16 @@ class TeamCountRecheckTest(AssignmentHarness):
         self.assertEqual(mgr.last_auto_assignment, self.now)
         self.assertFalse(mgr.is_team_assignment_started)
         self.scrim_channel.send.assert_awaited_once()
+
+    async def test_failed_cancel_notice_alerts_operators(self):
+        mgr = self.make_manager(team_count=3)
+        self.scrim_channel.send.side_effect = TimeoutError()
+
+        await mgr.start_team_assignment()
+
+        alert = self.alert_channel.send.await_args.kwargs['view'].children[0].children[0].content
+        self.assertIn("취소 공지를 보내지 못했습니다.", alert)
+        self.assertEqual(mgr.last_auto_assignment, self.now)
 
     async def test_empty_groups_take_cancel_path(self):
         mgr = self.make_manager(team_count=8)
