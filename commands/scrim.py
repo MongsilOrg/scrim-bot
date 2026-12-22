@@ -120,7 +120,7 @@ async def _sync_scrim_dashboard(client: ScrimBot) -> None:
     team_data_manager = BotManager.get_instance().get_team_data_manager()
 
     if is_scrim_expired(team_data_manager):
-        await transition_to_next_scrim(client, channel, _refresh_scrim_dashboard)
+        await transition_to_next_scrim(channel, _refresh_scrim_dashboard)
         return
 
     await _refresh_scrim_dashboard(channel)

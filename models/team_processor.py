@@ -39,9 +39,6 @@ class TeamProcessor:
 
         self._discord_service = DiscordService(self, team_data_manager)
     
-    def update_client(self, client: Optional[commands.Bot]) -> None:
-        self.client = client
-    
     async def generate_group_image(
         self, group_letter: str, group_teams: dict,
         *, sort_by_mmr: bool = True, refresh: bool = False, marks: Optional[dict] = None,

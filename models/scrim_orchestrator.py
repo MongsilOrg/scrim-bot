@@ -186,7 +186,7 @@ class ScrimOrchestrator:
 
     async def _send_cancellation_notice(self, team_data_manager, team_count: int) -> None:
         try:
-            client = team_data_manager.client or BotManager.get_instance().get_client()
+            client = team_data_manager.client
             channel = client.get_channel(settings.SCRIM_CHANNEL_ID) if client else None
             if not channel:
                 raise LookupError("스크림 채널 없음")
@@ -230,7 +230,7 @@ class ScrimOrchestrator:
     async def _report_assignment_failure(self, reason: str, *, delayed: bool = True) -> None:
         """delayed=False는 조별 공지까지 나가 참가팀에 지연을 알릴 필요가 없는 실패"""
         mgr = self._manager
-        client = mgr.client or BotManager.get_instance().get_client()
+        client = mgr.client
         if not client:
             return
 
@@ -276,7 +276,7 @@ class ScrimOrchestrator:
         if not team_data_manager.teams:
             raise ValueError("팀 데이터가 없어 조편성을 실행할 수 없습니다.")
 
-        client = team_data_manager.client or BotManager.get_instance().get_client()
+        client = team_data_manager.client
         team_processor = BotManager.get_instance().get_team_processor()
 
         try:
@@ -321,7 +321,7 @@ class ScrimOrchestrator:
             for name in progress.get('unmatched', []) if name in mgr.teams
         ]
 
-        client = mgr.client or BotManager.get_instance().get_client()
+        client = mgr.client
         guild = client.get_guild(settings.GUILD_ID) if client else None
         if not guild:
             logger.error(f"[Discord] 서버를 찾을 수 없음 - 서버 ID: {settings.GUILD_ID}")
@@ -421,7 +421,7 @@ class ScrimOrchestrator:
             if not (mgr.is_scrim_date_today(now) and is_assignment_window(now)) or not mgr.groups:
                 logger.error("[Labs] 대회 생성 재시도 종료 - 시간 초과")
                 break
-            client = mgr.client or BotManager.get_instance().get_client()
+            client = mgr.client
             guild = client.get_guild(settings.GUILD_ID) if client else None
             try:
                 created = bool(guild) and await self._create_labs(guild, mgr.groups)
@@ -444,7 +444,7 @@ class ScrimOrchestrator:
         return bool(progress and STAGE_LABS in progress.get('done', []))
 
     async def _create_labs(self, guild, groups, waits=(0,)) -> bool:
-        client = self._manager.client or BotManager.get_instance().get_client()
+        client = self._manager.client
         if client:
             try:
                 await labs_api.flush_backups(client)
@@ -485,7 +485,7 @@ class ScrimOrchestrator:
         return True
 
     async def _alert(self, text: str, *, title: str = "Labs 연결 확인 필요") -> None:
-        client = self._manager.client or BotManager.get_instance().get_client()
+        client = self._manager.client
         await alerts.send(client, warning_view(text, title=title))
 
     async def _send_group_notices(self, guild, service, groups) -> List[str]:
@@ -551,7 +551,7 @@ def is_scrim_expired(team_data_manager) -> bool:
     return scrim_date == today and now.hour >= settings.NEXT_SCRIM_OPEN_HOUR
 
 
-async def transition_to_next_scrim(client: "ScrimBot", channel: discord.TextChannel, refresh_dashboard) -> None:
+async def transition_to_next_scrim(channel: discord.TextChannel, refresh_dashboard) -> None:
     bot_manager = BotManager.get_instance()
     old_tdm = bot_manager.get_team_data_manager()
     old_msg_id = old_tdm.dashboard_message_id
@@ -566,7 +566,7 @@ async def transition_to_next_scrim(client: "ScrimBot", channel: discord.TextChan
         except Exception as e:
             logger.warning(f"[스크림] 이전 {label} 삭제 실패: {e}")
 
-    team_data_manager = await bot_manager.reset_team_data_manager(client)
+    team_data_manager = await bot_manager.reset_team_data_manager()
     team_data_manager.assignment_progress = {}
     if old_msg_id:
         team_data_manager.dashboard_message_id = old_msg_id
@@ -609,7 +609,7 @@ async def _run_scheduled_transition(client: "ScrimBot", refresh_dashboard, log) 
         log(f"[스크림] 자동 전환 건너뜀 - 채널 없음: {settings.SCRIM_CHANNEL_ID}")
         return False
     try:
-        await transition_to_next_scrim(client, channel, refresh_dashboard)
+        await transition_to_next_scrim(channel, refresh_dashboard)
     except Exception as e:
         log(f"[스크림] 자동 전환 실패: {e}", exc_info=True)
         return False

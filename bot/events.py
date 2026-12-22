@@ -37,8 +37,6 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
     _bootstrap_done = True
 
     bot_manager = BotManager.get_instance()
-    bot_manager.set_client(client)
-
     team_data_manager = bot_manager.get_team_data_manager()
     if team_data_manager.should_restore_backup():
         if team_data_manager.load_backup():

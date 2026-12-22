@@ -248,13 +248,6 @@ class DiscordService:
             logger.error(f"[Discord] 멤버 역할 업데이트 실패 - 멤버: {member.display_name}: {e}", exc_info=True)
             return False
 
-    def _resolve_guild(self, guild: Optional[discord.Guild]) -> Optional[discord.Guild]:
-        if not guild and self._processor.client:
-            guild = self._processor.client.get_guild(settings.GUILD_ID)
-            if not guild:
-                raise ValueError(f"서버 정보를 찾을 수 없습니다. 서버 ID: {settings.GUILD_ID}")
-        return guild
-
     @staticmethod
     def _team_participants(teams: List[Tuple[str, "TeamData", float]]) -> set:
         participants = set()
@@ -333,8 +326,6 @@ class DiscordService:
     async def handle_discord_roles(self, guild: discord.Guild, groups: List[List]) -> None:
         try:
             started = time.monotonic()
-            guild = self._resolve_guild(guild)
-
             group_roles = {}
             for group_letter in settings.GROUP_CHANNEL_IDS:
                 role_name = f"{group_letter}조"
@@ -373,8 +364,6 @@ class DiscordService:
         조 전체를 로스터에 맞추면 운영진이 손으로 바꾼 역할과 대타로 빠진 선수의 역할이 회수됨
         """
         try:
-            guild = self._resolve_guild(guild)
-
             role_name = f"{group_letter}조"
             group_role = discord.utils.get(guild.roles, name=role_name)
             if not group_role:
@@ -442,8 +431,6 @@ class DiscordService:
 
     async def rename_voice_channels(self, guild: discord.Guild, groups: List[List]) -> None:
         try:
-            guild = self._resolve_guild(guild)
-
             for group_letter in settings.GROUP_CHANNEL_IDS:
                 group_index = ord(group_letter) - ord('A')
 

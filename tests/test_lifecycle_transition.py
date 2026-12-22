@@ -31,7 +31,7 @@ class TransitionDashboardFailureTest(unittest.IsolatedAsyncioTestCase):
             manager = BM.get_instance.return_value
             manager.get_team_data_manager.return_value = old_tdm
             manager.reset_team_data_manager = AsyncMock(return_value=new_tdm)
-            await scrim_orchestrator.transition_to_next_scrim(MagicMock(), MagicMock(), _refresh)
+            await scrim_orchestrator.transition_to_next_scrim(MagicMock(), _refresh)
 
         names = [c[0] for c in calls.mock_calls]
         self.assertEqual(names[:3], ['start', 'refresh', 'save'])
@@ -47,7 +47,7 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
             manager = BM.get_instance.return_value
             manager.get_team_data_manager.return_value = old_tdm
             manager.reset_team_data_manager = AsyncMock(return_value=new_tdm)
-            await scrim_orchestrator.transition_to_next_scrim(MagicMock(), channel, AsyncMock())
+            await scrim_orchestrator.transition_to_next_scrim(channel, AsyncMock())
         return manager
 
     async def test_notice_sends_and_stores_message_id(self):
@@ -67,7 +67,7 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
         new_tdm = MagicMock(teams={})
         new_tdm.initialize_new_scrim = AsyncMock()
 
-        async def _reset(client):
+        async def _reset():
             order.append('reset')
             return new_tdm
 
@@ -76,7 +76,7 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
             manager = BM.get_instance.return_value
             manager.get_team_data_manager.return_value = old_tdm
             manager.reset_team_data_manager = _reset
-            await scrim_orchestrator.transition_to_next_scrim(MagicMock(), channel, AsyncMock())
+            await scrim_orchestrator.transition_to_next_scrim(channel, AsyncMock())
         channel.get_partial_message.assert_called_once_with(777)
         self.assertEqual(order, ['delete', 'reset'])
 

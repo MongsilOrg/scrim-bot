@@ -1,15 +1,12 @@
 from typing import Optional, TYPE_CHECKING
 
 from bot.client import ScrimBot
-from config.logging_config import get_logger
 
 if TYPE_CHECKING:
     from models.schedule_manager import ScheduleManager
     from models.team_data_manager import TeamDataManager
     from models.team_processor import TeamProcessor
     from models.warning_manager import WarningManager
-
-logger = get_logger("bot_manager")
 
 
 class BotManager:
@@ -41,27 +38,13 @@ class BotManager:
             self._team_data_manager = TeamDataManager(self._client)
         return self._team_data_manager
 
-    async def reset_team_data_manager(self, client: Optional[ScrimBot] = None) -> "TeamDataManager":
+    async def reset_team_data_manager(self) -> "TeamDataManager":
         """인스턴스를 교체하면 위임 모듈이 보관한 참조가 끊김."""
-        if self._team_data_manager:
-            try:
-                await self._team_data_manager.reset_team_data()
-            except Exception as exc:  # pragma: no cover
-                logger.warning(f"[봇관리] 팀 데이터 매니저 리셋 중 예외 무시: {exc}")
-            self._team_data_manager.client = client or self._client
-        else:
-            from models.team_data_manager import TeamDataManager
-
-            self._team_data_manager = TeamDataManager(client or self._client)
-
+        manager = self.get_team_data_manager()
+        await manager.reset_team_data()
         if self._team_processor:
-            try:
-                self._team_processor.group_image_cache.clear()
-                logger.debug("[봇관리] TeamProcessor 이미지 캐시 클리어 완료")
-            except Exception as exc:
-                logger.warning(f"[봇관리] 이미지 캐시 클리어 중 예외 무시: {exc}")
-
-        return self._team_data_manager
+            self._team_processor.group_image_cache.clear()
+        return manager
 
     def get_schedule_manager(self) -> "ScheduleManager":
         if self._schedule_manager is None:
@@ -83,8 +66,5 @@ class BotManager:
             from models.team_processor import TeamProcessor
 
             self._team_processor = TeamProcessor(self._client, self.get_team_data_manager())
-        else:
-            if self._team_processor.client != self._client:
-                self._team_processor.update_client(self._client)
         return self._team_processor
 
