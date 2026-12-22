@@ -3,6 +3,9 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
+import aiohttp
+import discord
+
 from config.settings import settings
 from models import team_data_manager as tdm_module
 from models.team_data import TeamData
@@ -118,6 +121,7 @@ class DebouncedRefreshTest(unittest.IsolatedAsyncioTestCase):
         bot.get_team_data_manager.return_value = self.tdm
         bot.get_client.return_value.get_channel.return_value = self.channel
         self.refresh = mock.AsyncMock()
+        self.real_refresh = scrim._refresh_scrim_dashboard
         for target in (
             mock.patch.object(scrim, 'DASHBOARD_REFRESH_DELAY_SECONDS', 0),
             mock.patch.object(scrim, 'is_scrim_expired', return_value=False),
@@ -150,6 +154,24 @@ class DebouncedRefreshTest(unittest.IsolatedAsyncioTestCase):
         self.scrim.request_dashboard_refresh()
         await self._drain()
         self.assertEqual(self.refresh.await_count, 2)
+
+    async def test_temporary_failure_is_retried(self):
+        def http(status):
+            return discord.HTTPException(mock.Mock(status=status, reason=''), 'x')
+
+        for error, count in ((http(503), 2), (aiohttp.ClientConnectionError(), 2), (http(403), 1)):
+            with self.subTest(error=error):
+                edit = mock.AsyncMock(side_effect=[error, None])
+                with (
+                    mock.patch.object(self.scrim, '_refresh_scrim_dashboard', self.real_refresh),
+                    mock.patch.object(self.scrim, '_edit_scrim_dashboard', edit),
+                    mock.patch.object(self.scrim, 'DASHBOARD_RETRY_SECONDS', 0),
+                ):
+                    # 22시 전환과 시작 때 부르는 경로
+                    with self.assertRaises(type(error)):
+                        await self.scrim._refresh_scrim_dashboard(self.channel)
+                    await self._drain()
+                self.assertEqual(edit.await_count, count)
 
     async def test_skips_without_dashboard_message(self):
         self.tdm.dashboard_message_id = None

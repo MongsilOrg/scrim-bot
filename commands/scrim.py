@@ -15,7 +15,7 @@ from models.scrim_orchestrator import (
 from models.team_data_manager import WEEKDAY_NAMES, set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
 from utils.helpers import get_current_kst_time, get_next_scrim_date, resolve_scrim_date
-from utils.layout_helpers import upsert_persistent_message
+from utils.layout_helpers import DISCORD_ERRORS, is_temporary, upsert_persistent_message
 
 logger = get_logger('scrim')
 
@@ -25,20 +25,26 @@ _daily_reset_task: asyncio.Task | None = None
 
 # 신청이 몰릴 때 이 간격 안의 변경을 편집 한 번으로 묶음
 DASHBOARD_REFRESH_DELAY_SECONDS = 5
+# 디스코드가 일시적으로 실패했을 때 다시 시도하는 간격
+DASHBOARD_RETRY_SECONDS = 60
 _dashboard_refresh_task: asyncio.Task | None = None
 _dashboard_lock = asyncio.Lock()
 
 
 def request_dashboard_refresh() -> None:
+    _schedule_dashboard_refresh(DASHBOARD_REFRESH_DELAY_SECONDS)
+
+
+def _schedule_dashboard_refresh(delay: float) -> None:
     global _dashboard_refresh_task
     if _dashboard_refresh_task is not None and not _dashboard_refresh_task.done():
         return
-    _dashboard_refresh_task = asyncio.create_task(_debounced_dashboard_refresh())
+    _dashboard_refresh_task = asyncio.create_task(_debounced_dashboard_refresh(delay))
 
 
-async def _debounced_dashboard_refresh() -> None:
+async def _debounced_dashboard_refresh(delay: float) -> None:
     global _dashboard_refresh_task
-    await asyncio.sleep(DASHBOARD_REFRESH_DELAY_SECONDS)
+    await asyncio.sleep(delay)
     # 편집 중에 받은 요청은 다음 편집에서 처리
     _dashboard_refresh_task = None
 
@@ -60,7 +66,13 @@ async def _debounced_dashboard_refresh() -> None:
 
 async def _refresh_scrim_dashboard(channel: discord.TextChannel) -> None:
     async with _dashboard_lock:
-        await _edit_scrim_dashboard(channel)
+        try:
+            await _edit_scrim_dashboard(channel)
+        except DISCORD_ERRORS as e:
+            # 22시 전환 중 실패하면 신청 버튼이 비활성인 전날 화면이 그대로 남음
+            if not isinstance(e, discord.HTTPException) or is_temporary(e):
+                _schedule_dashboard_refresh(DASHBOARD_RETRY_SECONDS)
+            raise
 
 
 async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
