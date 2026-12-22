@@ -13,5 +13,7 @@ class ScrimBot(commands.Bot):
         super().__init__(
             command_prefix='!',
             intents=intents,
-            help_command=None
+            help_command=None,
+            # 팀명과 닉네임에 적은 멘션이 알림을 보내지 않게 하고, 알릴 곳에서만 켬
+            allowed_mentions=discord.AllowedMentions.none(),
         )
