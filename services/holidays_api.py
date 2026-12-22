@@ -189,13 +189,9 @@ async def regular_season_start() -> Optional[datetime]:
     return starts[-1] if starts else None
 
 
-async def get_rest_day_info(target_date: Optional[Union[date, datetime]] = None) -> dict:
+async def get_rest_day_info(target_date: Optional[Union[date, datetime]] = None) -> Dict[str, bool]:
     target = _to_date(target_date)
-
-    is_saturday = target.weekday() == 5
-    is_sunday = target.weekday() == 6
-    holiday_names = await get_holiday_names(target)
-    is_holiday = bool(holiday_names)
+    weekend_or_holiday = target.weekday() >= 5 or bool(await get_holiday_names(target))
     try:
         preseason = await is_preseason(target)
     except Exception as e:
@@ -207,21 +203,7 @@ async def get_rest_day_info(target_date: Optional[Union[date, datetime]] = None)
     from services import labs_ops
     designated = target.isoformat() in labs_ops.free_days()
 
-    labels = (
-        (["프리시즌"] if preseason else []) + (["자율 진행일"] if designated else [])
-        + (["토요일"] if is_saturday else []) + (["일요일"] if is_sunday else []) + holiday_names
-    )
-
     return {
-        "date": target,
-        "is_rest_day": is_saturday or is_sunday or is_holiday or preseason or designated,
+        "is_rest_day": weekend_or_holiday or preseason or designated,
         "is_preseason": preseason,
-        "is_saturday": is_saturday,
-        "is_sunday": is_sunday,
-        "is_holiday": is_holiday,
-        "holiday_names": holiday_names,
-        "labels": labels,
-        "label": " / ".join(labels),
     }
-
-
