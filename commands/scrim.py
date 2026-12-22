@@ -1,5 +1,4 @@
 import asyncio
-from datetime import date
 
 import discord
 
@@ -15,7 +14,7 @@ from models.scrim_orchestrator import (
 )
 from models.team_data_manager import set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
-from utils.helpers import get_next_scrim_date
+from utils.helpers import get_current_kst_time, get_next_scrim_date, resolve_scrim_date
 from utils.layout_helpers import upsert_persistent_message
 
 logger = get_logger('scrim')
@@ -71,10 +70,8 @@ async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
     scrim_day = team_data_manager.scrim_day or date_info['day']
     scrim_month = team_data_manager.scrim_month or date_info['month']
 
-    try:
-        scrim_is_rest_day = (await get_rest_day_info(date(date_info['year'], scrim_month, scrim_day)))["is_rest_day"]
-    except ValueError:
-        scrim_is_rest_day = False
+    scrim_date = resolve_scrim_date(scrim_month, scrim_day, get_current_kst_time().date())
+    scrim_is_rest_day = bool(scrim_date) and (await get_rest_day_info(scrim_date))["is_rest_day"]
 
     view = TeamInputView(
         scrim_day=scrim_day,

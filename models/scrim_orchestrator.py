@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
 import discord
@@ -12,7 +12,7 @@ from config.settings import settings
 from services import alerts, labs_api
 from services.holidays_api import get_rest_day_info
 from services.notion_api import get_server_info
-from utils.helpers import get_current_kst_time, get_next_scrim_date, is_assignment_window
+from utils.helpers import get_current_kst_time, get_next_scrim_date, is_assignment_window, resolve_scrim_date
 from utils.scrim_history import record_assignment
 
 if TYPE_CHECKING:
@@ -200,7 +200,9 @@ class ScrimOrchestrator:
                 return
 
             date_str = format_kr_date(
-                date(get_current_kst_time().year, team_data_manager.scrim_month, team_data_manager.scrim_day)
+                resolve_scrim_date(
+                    team_data_manager.scrim_month, team_data_manager.scrim_day, get_current_kst_time().date()
+                )
             )
             mentions = " ".join(
                 f"<@{team.user_id}>" for team in team_data_manager.teams.values() if team.user_id
@@ -581,22 +583,12 @@ class ScrimOrchestrator:
 def is_scrim_expired(team_data_manager) -> bool:
     if not team_data_manager.scrim_day or not team_data_manager.scrim_month:
         return True
-
-    try:
-        now = get_current_kst_time()
-        today = now.date()
-        scrim_date = date(now.year, team_data_manager.scrim_month, team_data_manager.scrim_day)
-
-        if (scrim_date - today).days > 180:
-            scrim_date = date(now.year - 1, team_data_manager.scrim_month, team_data_manager.scrim_day)
-
-        if scrim_date < today:
-            return True
-        if scrim_date == today and now.hour >= settings.NEXT_SCRIM_OPEN_HOUR:
-            return True
-        return False
-    except ValueError:
+    now = get_current_kst_time()
+    today = now.date()
+    scrim_date = resolve_scrim_date(team_data_manager.scrim_month, team_data_manager.scrim_day, today)
+    if scrim_date is None or scrim_date < today:
         return True
+    return scrim_date == today and now.hour >= settings.NEXT_SCRIM_OPEN_HOUR
 
 
 async def transition_to_next_scrim(client: "ScrimBot", channel: discord.TextChannel, refresh_dashboard) -> None:

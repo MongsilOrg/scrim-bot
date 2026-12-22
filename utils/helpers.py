@@ -91,6 +91,17 @@ def effective_scrim_date(current_time: datetime = None) -> date:
     return current_time.date()
 
 
+def resolve_scrim_date(month: int, day: int, today: date) -> Optional[date]:
+    """저장한 스크림 날짜에는 연도가 없어 today와 가장 가까운 해로 해석. 없는 날짜면 None"""
+    candidates = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            candidates.append(date(year, month, day))
+        except ValueError:
+            continue
+    return min(candidates, key=lambda d: abs((d - today).days), default=None)
+
+
 def is_assignment_window(current_time: datetime = None) -> bool:
     if current_time is None:
         current_time = get_current_kst_time()

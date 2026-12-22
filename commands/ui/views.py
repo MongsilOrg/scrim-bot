@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, time
 from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
@@ -21,7 +21,7 @@ from models.team_data_manager import (
 )
 from models.user_team_cache import UserTeamCache
 from models.warning_manager import MASTERS_NOT_DEDUCTED
-from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin
+from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin, resolve_scrim_date
 
 from .modals import TeamEditModal, TeamModal
 
@@ -58,9 +58,8 @@ def dashboard_status_line(phase: str, team_count: int) -> str:
 
 
 def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
-    now = get_current_kst_time()
-    year = now.year + (1 if month < now.month else 0)
-    return int(datetime(year, month, day, hour, minute, tzinfo=KST).timestamp())
+    scrim_date = resolve_scrim_date(month, day, get_current_kst_time().date())
+    return int(datetime.combine(scrim_date, time(hour, minute), tzinfo=KST).timestamp())
 
 
 def my_sanctions_view(summary: dict) -> LayoutView:
