@@ -59,7 +59,7 @@ async def _handle_pipeline_exception(
         logger.error(f"[{tag}] 저장 뒤 처리 실패 - 팀명: {team_name}: {exc}", exc_info=exc)
         await send_error_message(interaction, (
             f"**{team_name}** 팀은 저장했지만 이후 처리에서 오류가 발생했습니다.\n"
-            "채널에 표시된 내용이 맞는지 확인해 주시기 바랍니다."
+            "채널에 표시된 내용이 맞는지 확인해주세요."
         ))
     elif isinstance(exc, discord.NotFound):
         logger.warning(f"[{tag}] interaction 만료 - 팀명: {team_name}")
