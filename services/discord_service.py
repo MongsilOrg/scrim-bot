@@ -334,7 +334,7 @@ class DiscordService:
                     continue
                 teams = [team_data for _, team_data, _ in group]
                 team_accounts.fill(guild, teams)
-                today_participants[group_letter].update(*map(team_accounts.account_ids, teams))
+                today_participants[group_letter].update(*(team_accounts.account_ids(team, guild=guild) for team in teams))
 
             role_updates = self._build_role_updates(guild, group_roles, today_participants)
             applying = time.monotonic()

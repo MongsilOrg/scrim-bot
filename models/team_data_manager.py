@@ -224,7 +224,7 @@ class TeamDataManager:
         ])
 
     def is_team_account(self, team: TeamData, user_id: str) -> bool:
-        return team.user_id == user_id or user_id in team_accounts.editor_ids(team)
+        return team.user_id == user_id or user_id in team_accounts.editor_ids(team, self._guild())
 
     async def reset_team_data(self) -> None:
         try:
@@ -448,8 +448,9 @@ class TeamDataManager:
             return own
         self.fill_accounts()
         # 예비팀에서 온 대타는 두 팀에 있고, 나중에 저장한 팀이 지금 팀
+        guild = self._guild()
         for team_name, team_data in reversed(self.teams.items()):
-            if user_id in team_accounts.editor_ids(team_data):
+            if user_id in team_accounts.editor_ids(team_data, guild):
                 return team_name
         return own
 

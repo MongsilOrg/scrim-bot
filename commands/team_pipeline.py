@@ -698,9 +698,9 @@ async def _update_changed_team(
             joined = team_accounts.account_ids(updated_team_data, [
                 member for member in updated_team_data.all_members
                 if normalize_nickname_for_comparison(member) not in before
-            ])
+            ], guild)
             # 선수 교체로 빠진 선수는 조 역할을 유지, 팀이 통째로 바뀌면 이전 팀은 회수
-            staying = set().union(*(team_accounts.account_ids(team_data) for _, team_data, _ in group_teams))
+            staying = set().union(*(team_accounts.account_ids(team_data, guild=guild) for _, team_data, _ in group_teams))
             left = team_accounts.account_ids(previous) if revoke_previous else set()
             if left:
                 # 다른 팀의 스태프로 승인된 사람은 로스터에 없어도 조에 남음

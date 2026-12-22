@@ -22,41 +22,39 @@ class Match:
     before: List[str] = field(default_factory=list)
 
 
-def account_ids(team: TeamData, names: Optional[Iterable[str]] = None) -> Set[str]:
-    """names가 없으면 명단 전체의 계정"""
-    keys = map(normalize_nickname_for_comparison, team.all_members if names is None else names)
-    return {user_id for key in keys for user_id in team.accounts.get(key, ())}
+def _using(guild: discord.Guild, ids: Iterable[str], key: str) -> List[str]:
+    """저장한 계정 가운데 지금도 그 이름을 쓰는 계정. 서버 별명이 같은 계정이 우선"""
+    members = [member for member in map(guild.get_member, map(int, ids)) if member]
+    nicks = [m for m in members if normalize_nickname_for_comparison(m.display_name) == key]
+    return [str(m.id) for m in nicks or members if key in member_name_keys(m)]
 
 
-def editor_ids(team: TeamData) -> Set[str]:
+def _holders(team: TeamData, name: str, guild: Optional[discord.Guild]) -> List[str]:
+    """이름 하나의 계정. 저장한 계정이 여럿이면 지금도 그 이름을 쓰는 계정만. 저장한 값은 바꾸지 않아 별명을 되돌리면 다시 인정"""
+    key = normalize_nickname_for_comparison(name)
+    ids = team.accounts.get(key, [])
+    return (guild and len(ids) > 1 and _using(guild, ids, key)) or ids
+
+
+def account_ids(team: TeamData, names: Optional[Iterable[str]] = None, guild: Optional[discord.Guild] = None) -> Set[str]:
+    """names가 없으면 명단 전체의 계정. guild를 주면 같은 이름으로 저장했다가 이름을 바꾼 계정을 뺌"""
+    return {user_id for name in (team.all_members if names is None else names) for user_id in _holders(team, name, guild)}
+
+
+def editor_ids(team: TeamData, guild: Optional[discord.Guild]) -> Set[str]:
     """팀을 고칠 수 있는 계정. 이름이 같은 계정이 여럿이면 누구 것인지 모르므로 뺌"""
-    keys = map(normalize_nickname_for_comparison, team.all_members)
-    return {ids[0] for ids in (team.accounts.get(key, ()) for key in keys) if len(ids) == 1}
-
-
-def _settle(guild: discord.Guild, team: TeamData) -> None:
-    """계정이 여럿인 이름은 지금도 그 이름을 쓰는 계정만 남김. 새로 같은 이름을 쓴 계정은 넣지 않음"""
-    for key, ids in team.accounts.items():
-        if len(ids) < 2:
-            continue
-        members = map(guild.get_member, map(int, ids))
-        kept = [str(member.id) for member in members if member and key in member_name_keys(member)]
-        if kept:
-            team.accounts[key] = kept
+    return {ids[0] for ids in (_holders(team, name, guild) for name in team.all_members) if len(ids) == 1}
 
 
 def carry(new_team: TeamData, previous: Iterable[TeamData], guild: Optional[discord.Guild] = None) -> None:
-    """명단에 남은 이름은 앞서 저장한 계정을 그대로 씀. guild를 주면 지금도 그 이름을 쓰는 계정만"""
+    """명단에 남은 이름은 앞서 저장한 계정을 그대로 씀. guild를 주면 지금도 그 이름을 쓰는 계정이 있을 때만"""
     for name in new_team.all_members:
         key = normalize_nickname_for_comparison(name)
         if key in new_team.accounts:
             continue
         for team in previous:
             kept = list(team.accounts.get(key, ()))
-            if guild:
-                members = map(guild.get_member, map(int, kept))
-                kept = [str(member.id) for member in members if member and key in member_name_keys(member)]
-            if kept:
+            if kept and (guild is None or _using(guild, kept, key)):
                 new_team.accounts[key] = kept
                 break
 
@@ -64,9 +62,6 @@ def carry(new_team: TeamData, previous: Iterable[TeamData], guild: Optional[disc
 def fill(guild: Optional[discord.Guild], teams: Iterable[TeamData], applicant_id: str = '') -> List[Match]:
     """계정이 없는 이름만 채움. 서버에 없는 이름은 비워 두고 다음에 다시 찾음"""
     teams = list(teams)
-    if guild:
-        for team in teams:
-            _settle(guild, team)
     missing: Dict[str, List[tuple]] = {}
     for team in teams:
         for name in team.all_members:
@@ -81,11 +76,13 @@ def fill(guild: Optional[discord.Guild], teams: Iterable[TeamData], applicant_id
         for key in member_name_keys(member) & missing.keys():
             same_name.setdefault(key, []).append(member)
 
+    listed = {normalize_nickname_for_comparison(name) for team in teams for name in team.all_members}
     matches = []
     for key, members in same_name.items():
-        # 신청자 본인의 이름이면 신청자, 아니면 표시 이름과 사용자명보다 서버 별명이 같은 계정이 우선
+        # 신청자 본인의 이름이면 신청자, 아니면 표시 이름과 사용자명보다 서버 별명이 같은 계정이 우선.
+        # 신청자의 별명이 명단에 따로 있으면 전역 이름이 같은 다른 팀원의 이름까지 신청자로 보지 않음
         nicks = [m for m in members if normalize_nickname_for_comparison(m.display_name) == key]
-        own = [m for m in members if str(m.id) == applicant_id]
+        own = [m for m in members if str(m.id) == applicant_id and (m in nicks or normalize_nickname_for_comparison(m.display_name) not in listed)]
         accepted = [str(m.id) for m in own or nicks or members]
         for team, name in missing[key]:
             team.accounts[key] = accepted

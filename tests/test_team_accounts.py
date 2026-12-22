@@ -5,6 +5,7 @@ from unittest import mock
 import discord
 
 from commands import team_pipeline
+from models import team_accounts
 from models import team_data_manager as manager_module
 from models.team_data import TeamData
 from services import discord_service
@@ -155,7 +156,24 @@ class SameNameTest(AccountCase):
 
         self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
         self.assertIsNone(self.manager.find_user_team('9', member=impostor))
+        self.assertEqual(team_accounts.account_ids(team, guild=self.guild), {'1', '2', '3'})
+
+        # 서버 별명을 바꿔도 전역 이름은 그대로일 수 있음
+        impostor.global_name = '나'
+        self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
+
+        # 저장한 계정은 그대로라 별명을 되돌리면 다시 막고, 제재 대상은 운영진이 고름
+        impostor.nick = impostor.display_name = '나'
+        self.assertIsNone(self.manager.find_user_team('2', member=self.mate))
+        self.assertEqual(team_accounts.account_ids(team, ['나']), {'2', '9'})
+
+    async def test_global_name_of_the_applicant_does_not_take_the_name_of_a_player(self):
+        self.applicant.global_name = '나'
+
+        team = await self._apply()
+
         self.assertEqual(team.accounts['나'], ['2'])
+        self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
 
     async def test_restricted_account_with_the_same_name_is_reported_without_a_refusal(self):
         self.guild.members.append(person(9, '나'))
