@@ -220,11 +220,11 @@ async def _update_mmr_background(team_data_manager: "TeamDataManager", channel) 
 
 
 async def _ask_accounts(
-    temp_message: discord.Message, team: TeamData, *, label: str, closed_text: str,
+    temp_message: discord.Message, team: TeamData, *, label: str, closed_text: str, keep_left: bool = False,
     retry: Callable[[discord.Interaction, discord.Message], Awaitable[None]],
 ) -> bool:
-    """계정을 정하지 못한 이름이 있으면 선택 화면을 표시. 고른 뒤에는 마감과 중복까지 처음부터 다시 확인"""
-    matches = team_accounts.undecided(_guild(), team)
+    """계정을 정하지 못한 이름이 있으면 선택 화면을 표시. 고른 뒤에는 마감과 중복까지 처음부터 다시 확인. keep_left면 서버를 나간 계정은 그대로 둠"""
+    matches = [match for match in team_accounts.undecided(_guild(), team) if not (keep_left and team.account(match.name))]
     if not matches:
         return False
 
@@ -442,7 +442,8 @@ async def process_team_edit(
         new_team_data.user_id = owner.user_id or user_id
         new_team_data.created_at = owner.created_at
         team_accounts.carry(new_team_data, [team for team in (reserve, current) if team])
-        team_accounts.fill(_guild(), [new_team_data])
+        # 조편성 뒤 나간 선수의 계정을 바꾸면 이름이 같은 다른 사람이 역할과 제재를 받음
+        team_accounts.fill(_guild(), [new_team_data], replace_left=not is_roster_change)
 
         is_maintenance = False
         if not is_roster_change:
@@ -455,7 +456,7 @@ async def process_team_edit(
                 return
 
         if await _ask_accounts(
-            temp_message, new_team_data, label="저장" if is_roster_change else "수정",
+            temp_message, new_team_data, label="저장" if is_roster_change else "수정", keep_left=is_roster_change,
             closed_text=ROSTER_CLOSED_TEXT if is_roster_change else "팀을 수정하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.",
             retry=lambda new_interaction, message: process_team_edit(
                 new_interaction, group_letter=group_letter, original_team_name=original_team_name,

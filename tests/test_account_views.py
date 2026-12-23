@@ -225,6 +225,21 @@ class AccountFlowTest(AccountCase):
 
         self.assertEqual(self.manager.teams['알파팀'].account('나'), '8')
 
+    async def test_roster_change_keeps_the_account_of_a_player_who_left(self):
+        self.guild.members.remove(self.twin)
+        await self._register()
+        self.guild.members.remove(self.mate)
+        self.manager.is_team_assignment_started = True
+        operator = person(50, '운영진')
+        for namesakes in ([person(7, '나')], [person(8, '나')]):
+            self.guild.members += namesakes
+            self.manager.groups = [[('알파팀', self.manager.teams['알파팀'], 7000.0)]]
+
+            await self._edit(('가', '나', '라'), user=operator, is_roster_change=True, group_letter='A')
+
+            self.assertEqual(self.manager.teams['알파팀'].member_ids, {'가': '1', '나': '2', '라': '4'})
+            self.assertNotIsInstance(self.message.view, AccountSelectView)
+
     async def test_timeout_of_the_card_removes_the_button_only(self):
         await self._registered_with_a_hidden_namesake()
         before = text_of(self.message.view)

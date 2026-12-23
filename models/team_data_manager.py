@@ -506,7 +506,7 @@ class TeamDataManager:
 
             previous = [self.teams[name] for name in (reserve, old_team_name) if name]
             team_accounts.carry(new_team, previous)
-            team_accounts.fill(self._guild(), [new_team])
+            team_accounts.fill(self._guild(), [new_team], replace_left=enforce_rules)
             changed = team_accounts.changed_names(new_team, previous)
 
             del self.teams[old_team_name]
