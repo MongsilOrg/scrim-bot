@@ -29,7 +29,7 @@ class RosterWarningsTest(unittest.IsolatedAsyncioTestCase):
 
         bot = mock.Mock()
         bot.get_warning_manager.return_value = OnlyOneRestricted(date(2026, 10, 8))
-        bot.get_client.return_value.get_guild.return_value = object()
+        bot.get_client.return_value.get_guild.return_value = mock.Mock(members=[])
         mock.patch('models.team_data_manager.BotManager').start().get_instance.return_value = bot
         mock.patch.object(team_pipeline, 'BotManager').start().get_instance.return_value = bot
         mock.patch.object(team_pipeline, 'validate_members_in_guild', return_value=(False, ['없는사람'])).start()
@@ -53,7 +53,8 @@ class RosterWarningsTest(unittest.IsolatedAsyncioTestCase):
         team = TeamData(name='알파팀', players=['a1', 'a2', 'b1'])
 
         await team_pipeline._send_edit_result(
-            mock.Mock(), processor, '알파팀', team, 100.0, {'b1'}, {'a3'}, False,
+            mock.Mock(), processor, team, 100.0, ['제외: a3', '추가: b1'], False,
+            viewer=mock.Mock(), is_roster_change=True, group_letter='A',
             roster_warnings=['다른 팀과 중복: **b1** 베타팀'], sanction_line='주의 3명을 부여했습니다.',
         )
 

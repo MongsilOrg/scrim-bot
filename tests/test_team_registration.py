@@ -117,28 +117,21 @@ class EditDiffTest(unittest.TestCase):
         interaction = mock.Mock()
         return _log_edit_diff(interaction, manager, old.name, old, new, 100.0)
 
-    def test_edit_diff_sets(self):
+    def test_edit_diff_lines(self):
         with self.subTest('교체와 스태프 추가가 함께 집계된다'):
-            added, removed = self._run(
+            self.assertEqual(self._run(
                 make_team('팀', ['a', 'b', 'c']),
                 make_team('팀', ['a', 'b', 'd'], staff=['s']),
-            )
-            self.assertEqual(added, {'d', 's'})
-            self.assertEqual(removed, {'c'})
+            ), ['제외: c', '추가: d, s'])
 
-        with self.subTest('무변경이면 빈 집합'):
-            added, removed = self._run(
-                make_team('팀', ['a', 'b', 'c']),
-                make_team('팀', ['a', 'b', 'c']),
-            )
-            self.assertEqual((added, removed), (set(), set()))
+        with self.subTest('무변경이면 비어 있다'):
+            self.assertEqual(self._run(make_team('팀', ['a', 'b', 'c']), make_team('팀', ['a', 'b', 'c'])), [])
 
         with self.subTest('대소문자/공백만 고친 수정은 변경으로 집계되지 않는다'):
-            added, removed = self._run(
+            self.assertEqual(self._run(
                 make_team('팀', ['Alpha', 'bravo', 'C']),
                 make_team('팀', [' alpha ', 'BRAVO', 'c']),
-            )
-            self.assertEqual((added, removed), (set(), set()))
+            ), [])
 
 
 class SanctionPolicyTest(unittest.TestCase):

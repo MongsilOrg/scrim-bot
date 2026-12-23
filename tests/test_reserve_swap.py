@@ -23,6 +23,8 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr = bot.get_team_data_manager.return_value
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = reserve
+        mgr.get_team_data.return_value = cancelled
+        bot.get_client.return_value = None
         mgr.unverified_teams = {'예비팀'}
         interaction = mock.Mock()
         interaction.user.id = 9
@@ -64,6 +66,8 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr = bot.get_team_data_manager.return_value
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = None
+        mgr.get_team_data.return_value = team
+        bot.get_client.return_value = None
         mgr.unverified_teams = set()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \
@@ -98,6 +102,8 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         mgr = bot.get_team_data_manager.return_value
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
         mgr.find_reserve.return_value = None
+        mgr.get_team_data.return_value = left
+        bot.get_client.return_value = None
         mgr.unverified_teams = set()
         with mock.patch.object(team_pipeline, 'BotManager') as bm, \
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=6900.0)), \

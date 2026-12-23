@@ -157,6 +157,8 @@ class RosterChangeSanctionTest(unittest.IsolatedAsyncioTestCase):
         bot.get_team_data_manager.return_value.replace_team = mock.AsyncMock(return_value=(True, ""))
         bot.get_team_data_manager.return_value.unverified_teams = set()
         bot.get_team_data_manager.return_value.find_reserve.return_value = reserve
+        bot.get_team_data_manager.return_value.get_team_data.return_value = original
+        bot.get_client.return_value = None
         failed = set(failed)
 
         async def grant(interaction, team, players, reason, *, granted):

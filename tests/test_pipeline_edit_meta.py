@@ -45,6 +45,8 @@ class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
         bot = mock.Mock()
         mgr = bot.get_team_data_manager.return_value
         mgr.replace_team = mock.AsyncMock(return_value=(True, ''))
+        mgr.get_team_data.return_value = original
+        bot.get_client.return_value = None
         mgr.unverified_teams = set()
         interaction = mock.Mock()
         interaction.user.id = 1

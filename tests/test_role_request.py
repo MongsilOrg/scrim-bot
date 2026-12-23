@@ -272,7 +272,6 @@ class SubmitTest(StoreCase):
             ),
             find_restricted_members=AsyncMock(return_value=[]),
             log_action=MagicMock(),
-            report_restricted=MagicMock(),
         )
         self.schedule = SimpleNamespace(pick=None)
         target = patch.object(
@@ -419,6 +418,17 @@ class SubmitTest(StoreCase):
             _sent_text(interaction), "## 오류\n대타가 1명이면 출전하지 않는 선수는 2명입니다.\n다시 신청해주세요.",
         )
 
+    async def test_saved_account_decides_who_is_a_roster_player(self):
+        renamed, namesake = _member(20, "새이름"), _member(21, "별명")
+        namesake.global_name = "가"
+        for sub, refused in ((renamed, True), (namesake, False)):
+            modal = self._modal(["가", "나", "다"], [sub], ["나"])
+            self.team.accounts = {"가": ["20"]}
+
+            with self.subTest(sub=sub.id), patch.object(role_request, "_submit", new=AsyncMock()) as submit:
+                await modal.on_submit(_interaction(_member(10)))
+                self.assertEqual(submit.await_count, 0 if refused else 1)
+
     async def test_roster_player_and_bot_cannot_be_subs(self):
         for sub, text in (
             (_member(20, "가"), "이 팀의 로스터 선수는 대타로 선택할 수 없습니다."),
@@ -474,12 +484,11 @@ class SubmitTest(StoreCase):
                     self.assertEqual(role_requests.get(2)['members'], [20])
 
     async def test_roster_staff_who_was_also_requested_takes_one_place(self):
-        self.team.staff = ["코치", "분석가"]
+        self.team.staff, self.team.accounts = ["코치", "분석가"], {"분석가": ["30"]}
         role_requests.add(1, _request(role_request.STAFF, members=[30]))
         staff = role_request.StaffModal("A", "Team ER")
         staff.staff_select._values = [_member(20)]
         interaction = _interaction(_member(10))
-        interaction.guild.get_member = {30: _member(30, "분석가")}.get
         interaction.channel.send = AsyncMock(return_value=SimpleNamespace(id=2))
 
         await staff.on_submit(interaction)
@@ -487,11 +496,10 @@ class SubmitTest(StoreCase):
         self.assertEqual(role_requests.get(2)['members'], [20])
 
     async def test_one_roster_staff_name_frees_one_place_only(self):
-        self.team.staff = ["코치"]
+        self.team.staff, self.team.accounts = ["코치"], {"코치": ["20"]}
         staff = role_request.StaffModal("A", "Team ER")
         staff.staff_select._values = [_member(uid, "코치") for uid in (20, 21, 22, 23)]
         interaction = _interaction(_member(10))
-        interaction.guild.get_member = {uid: _member(uid, "코치") for uid in (20, 21, 22, 23)}.get
         interaction.channel.send = AsyncMock()
 
         await staff.on_submit(interaction)
@@ -500,12 +508,11 @@ class SubmitTest(StoreCase):
         self.assertIn("2명만 선택해 다시 신청해주세요.", _text(interaction.followup.send.await_args.kwargs['view']))
 
     async def test_roster_staff_can_request_the_role_when_the_team_is_full(self):
-        self.team.staff = ["코치", "분석가", "매니저"]
+        self.team.staff, self.team.accounts = ["코치", "분석가", "매니저"], {"코치": ["20"]}
         role_requests.add(1, _request(role_request.STAFF, members=[30]))
         staff = role_request.StaffModal("A", "Team ER")
         staff.staff_select._values = [_member(20, "코치")]
         interaction = _interaction(_member(10))
-        interaction.guild.get_member = {20: _member(20, "코치")}.get
         interaction.channel.send = AsyncMock(return_value=SimpleNamespace(id=2))
 
         await staff.on_submit(interaction)
@@ -575,7 +582,7 @@ class SubmitTest(StoreCase):
 
         self.manager.log_action.assert_called_once_with(
             "권한", applicant, 'Team ER', players=["대타닉"], staff=(),
-            change="대타 신청\n출전하지 않는 선수 가, 나\n사유 병원 진료\n제재 주의", applicant_id=None,
+            change="대타 신청\n출전하지 않는 선수 가, 나\n사유 병원 진료\n제재 주의", ids={"대타닉": "20"}, applicant_id=None,
         )
         card = channel.send.await_args_list[0].kwargs
         self.assertTrue(_text(card['view']).startswith("<@30>\n## 대타 신청"))
@@ -735,7 +742,7 @@ class DecisionTest(StoreCase):
         interaction.followup.send.assert_not_awaited()
         self.manager.log_action.assert_called_once_with(
             "권한", interaction.user, 'Team ER', players=["user20"], staff=(),
-            change="대타 승인\n출전하지 않는 선수 가, 나\n제재 없음 진단서 확인", applicant_id=10,
+            change="대타 승인\n출전하지 않는 선수 가, 나\n제재 없음 진단서 확인", ids={"user20": "20"}, applicant_id=10,
         )
 
     async def test_rejection_changes_nothing_but_the_card(self):

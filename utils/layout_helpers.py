@@ -34,9 +34,13 @@ def inline_code(text: str) -> str:
     return f"`` {text} ``" if '`' in text else f"`{text}`"
 
 
+def _card(title: str, description: str, accent_color: discord.Color) -> Container:
+    return Container(TextDisplay(content=f"## {title}\n{description}"), accent_colour=accent_color)
+
+
 def _build_view(title: str, description: str, accent_color: discord.Color) -> LayoutView:
     view = LayoutView()
-    view.add_item(Container(TextDisplay(content=f"## {title}\n{description}"), accent_colour=accent_color))
+    view.add_item(_card(title, description, accent_color))
     return view
 
 
@@ -60,8 +64,8 @@ def processing_view(description: str = "잠시 기다려주세요.") -> LayoutVi
     return _build_view("처리 중", description, discord.Color.blue())
 
 
-def timeout_view(description: str = "제한 시간이 지났습니다.\n처음부터 다시 진행해주세요.") -> LayoutView:
-    return _build_view("닫힘", description, discord.Color.greyple())
+def timeout_view(description: str = "제한 시간이 지났습니다.\n처음부터 다시 진행해주세요.", title: str = "닫힘") -> LayoutView:
+    return _build_view(title, description, discord.Color.greyple())
 
 
 class TimeoutEditView(LayoutView):
@@ -139,16 +143,15 @@ async def send_response(
         return None
 
 
+def status_card(message: str, color: discord.Color) -> Container:
+    titles = {discord.Color.green(): "완료", discord.Color.red(): "오류", discord.Color.orange(): "확인"}
+    return _card(titles.get(color, "스크림 안내"), message, color)
+
+
 async def update_temp_message(temp_message: discord.Message, message: str, color: discord.Color) -> None:
     try:
-        if color == discord.Color.green():
-            view = success_view(message)
-        elif color == discord.Color.red():
-            view = error_view(message)
-        elif color == discord.Color.orange():
-            view = warning_view(message)
-        else:
-            view = info_view(message)
+        view = LayoutView()
+        view.add_item(status_card(message, color))
         await temp_message.edit(view=view, embed=None, content=None)
     except Exception as e:
         logger.error(f"[레이아웃] 임시 메시지 업데이트 실패: {e}", exc_info=True)

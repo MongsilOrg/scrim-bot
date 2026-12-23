@@ -19,11 +19,11 @@ class UserTeamCacheTest(unittest.TestCase):
 
     def test_saved_team_survives_restart(self):
         user_team_cache.save('1', TeamData(name='옛팀', players=['가']))
-        user_team_cache.save('123', TeamData(name='Persist', players=['p1', 'p2', 'p3'], staff=['s1']))
+        user_team_cache.save('123', TeamData(name='Persist', players=['p1', 'p2', 'p3'], staff=['s1'], accounts={'p1': ['7']}))
         user_team_cache._cache = None
 
         self.assertEqual(user_team_cache.get('123'),
-                         {'team_name': 'Persist', 'players': ['p1', 'p2', 'p3'], 'staff': ['s1']})
+                         {'team_name': 'Persist', 'players': ['p1', 'p2', 'p3'], 'staff': ['s1'], 'accounts': {'p1': ['7']}})
         self.assertEqual(user_team_cache.get('1')['team_name'], '옛팀')
 
     def test_missing_or_corrupted_file_is_empty(self):

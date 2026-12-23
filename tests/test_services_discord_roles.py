@@ -18,9 +18,9 @@ class FakeRole(SimpleNamespace):
 class MissingGroupRoleTest(unittest.IsolatedAsyncioTestCase):
     async def test_missing_role_skips_only_that_group(self):
         role_a = FakeRole(name='A조')
-        alice = SimpleNamespace(id=1, display_name='alice', name='alice', nick=None, global_name=None, roles=[])
-        bob = SimpleNamespace(id=2, display_name='bob', name='bob', nick=None, global_name=None, roles=[])
-        guild = SimpleNamespace(roles=[role_a], members=[alice, bob])
+        alice = SimpleNamespace(id=1, display_name='alice', name='alice', nick=None, global_name=None, bot=False, roles=[])
+        bob = SimpleNamespace(id=2, display_name='bob', name='bob', nick=None, global_name=None, bot=False, roles=[])
+        guild = SimpleNamespace(roles=[role_a], members=[alice, bob], get_member={1: alice, 2: bob}.get)
         groups = [
             [('팀1', TeamData(name='팀1', players=['alice']), 0)],
             [('팀2', TeamData(name='팀2', players=['bob']), 0)],

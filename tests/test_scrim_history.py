@@ -2,7 +2,6 @@ import json
 import os
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from models.team_data import TeamData
@@ -26,21 +25,20 @@ class _FakeAPI:
 class ScrimHistoryTest(unittest.IsolatedAsyncioTestCase):
     async def test_roster_change_keeps_reserve_and_adds_discord_ids(self):
         path = os.path.join(tempfile.mkdtemp(), "history.jsonl")
-        guild = SimpleNamespace(members=[SimpleNamespace(id=7, display_name="대타", global_name=None, name="sub")])
         team = TeamData(name="A팀", players=["p1", "p2", "p3"], user_id="1")
         reserve = TeamData(name="B팀", players=["q1", "q2", "q3"])
         with patch.object(scrim_history, "HISTORY_FILE", path), patch.object(scrim_history, "BSERAPIClient", _FakeAPI):
-            await scrim_history.record_assignment([[("A팀", team, 9000)]], [("B팀", reserve, 8000)], registered=2, guild=guild)
-            team.players = ["p1", "p2", "대타"]
-            await scrim_history.record_assignment([[("A팀", team, 9000)]], None, registered=None, guild=guild,
+            await scrim_history.record_assignment([[("A팀", team, 9000)]], [("B팀", reserve, 8000)], registered=2)
+            team.players, team.accounts = ["p1", "p2", "대타"], {"p1": ["5"], "대타": ["7"]}
+            await scrim_history.record_assignment([[("A팀", team, 9000)]], None, registered=None,
                                                   source="roster_change", changed_team="A팀")
         first, second = [json.loads(line) for line in open(path, encoding="utf-8")]
         self.assertEqual(second["source"], "roster_change")
         self.assertEqual(second["changed_team"], "A팀")
         self.assertEqual(second["registered"], 2)
         self.assertEqual(second["reserve"], first["reserve"])
-        sub = second["groups"][0][0]["players"][2]
-        self.assertEqual((sub["name"], sub["discord_id"]), ("대타", "7"))
+        players = second["groups"][0][0]["players"]
+        self.assertEqual([(player["name"], player["discord_id"]) for player in players], [("p1", "5"), ("p2", None), ("대타", "7")])
 
     async def test_reserve_moved_into_group_leaves_reserve_list(self):
         path = os.path.join(tempfile.mkdtemp(), "history.jsonl")

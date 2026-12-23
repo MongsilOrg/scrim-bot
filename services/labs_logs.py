@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 from datetime import datetime, timedelta
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 import discord
 
@@ -12,7 +12,6 @@ from config.logging_config import get_logger
 from config.settings import settings
 from services import labs_api
 from utils.helpers import KST, load_json, save_json_atomic
-from utils.validators import member_name_keys, normalize_nickname_for_comparison
 
 logger = get_logger('labs_logs')
 
@@ -45,25 +44,9 @@ def _names(names: Iterable[str]) -> List[str]:
     return [str(n) for n in names if str(n).strip()][:NAMES_MAX]
 
 
-def _ids(guild, names: List[str]) -> dict:
-    """이름을 조편성 기록처럼 서버 별명, 표시 이름, 사용자명으로 찾음. 같은 이름이 둘 이상이면 비움"""
-    wanted: dict = {}
-    for n in names:
-        wanted.setdefault(normalize_nickname_for_comparison(n), []).append(n)
-    found: dict = {}
-    try:
-        for member in getattr(guild, 'members', None) or []:
-            for key in member_name_keys(member) & wanted.keys():
-                found.setdefault(key, set()).add(str(member.id))
-    except Exception as e:
-        # ID를 못 찾아도 기록은 남김
-        logger.warning(f"[기록] 디스코드 ID 찾기 실패: {e}")
-        return {}
-    return {n: next(iter(v)) for k, v in found.items() if len(v) == 1 for n in wanted[k]}
-
-
 def record(kind: str, user: discord.abc.User, team: str, *, players: Iterable[str] = (), staff: Iterable[str] = (),
-           change: str = '', applicant_id: Optional[object] = None) -> None:
+           change: str = '', ids: Optional[Dict[str, str]] = None, applicant_id: Optional[object] = None) -> None:
+    """ids는 이름마다 정한 디스코드 ID"""
     if not labs_api.enabled():
         return
     # 형식이 다른 ID 하나로 Labs가 묶음 전체를 거절하면 대기열이 막힘
@@ -82,7 +65,7 @@ def record(kind: str, user: discord.abc.User, team: str, *, players: Iterable[st
         'players': players,
         'staff': staff,
         'detail': change,
-        'ids': _ids(getattr(user, 'guild', None), players + staff),
+        'ids': {name: ids[name] for name in players + staff if name in ids} if ids else {},
     })
 
 

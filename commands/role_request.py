@@ -4,7 +4,7 @@
 import asyncio
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import discord
 from discord import ButtonStyle, SelectOption
@@ -24,7 +24,7 @@ from utils.helpers import get_current_kst_time, is_admin
 from utils.layout_helpers import (
     DISCORD_ERRORS, error_view, info_view, permission_error_view, send_response, upsert_persistent_message,
 )
-from utils.validators import member_name_keys, normalize_nickname_for_comparison
+from utils.validators import normalize_nickname_for_comparison
 
 logger = get_logger('role_request')
 
@@ -241,8 +241,13 @@ class SubModal(Modal):
         if blocked:
             await send_response(interaction, error_view(blocked))
             return
-        roster_keys = {normalize_nickname_for_comparison(player) for player in self.players}
-        if any(isinstance(user, discord.Member) and member_name_keys(user) & roster_keys for user in subs):
+        team = found[2]
+        roster_keys = {normalize_nickname_for_comparison(player) for player in team.players}
+        roster_ids = {team.account(player) for player in team.players}
+        if any(
+            str(user.id) in roster_ids or normalize_nickname_for_comparison(user.display_name) in roster_keys
+            for user in subs
+        ):
             await send_response(interaction, error_view("이 팀의 로스터 선수는 대타로 선택할 수 없습니다."))
             return
         need = len(self.players) - SLOTS + len(subs)
@@ -315,7 +320,7 @@ class StaffModal(Modal):
             'reason': _one_line(self.reason.value),
             'sanction': None,
             'status': PENDING,
-        }, roster_staff=found[2].staff)
+        }, roster=found[2])
 
 
 class NoteModal(Modal):
@@ -342,7 +347,7 @@ async def _blocked_reason(users: list) -> Optional[str]:
         return "봇은 선택할 수 없습니다."
     manager = BotManager.get_instance().get_team_data_manager()
     restricted = await manager.find_restricted_members(
-        get_current_kst_time(), [user.display_name for user in users],
+        get_current_kst_time(), [(user.display_name, str(user.id)) for user in users],
     )
     if restricted:
         return "경고로 참가가 제한된 사람은 선택할 수 없습니다.\n" + "\n".join(
@@ -368,22 +373,8 @@ def _staff_full_text(left: int) -> str:
     return f"{head}\n스태프를 바꾸려면 운영진에게 문의해주세요."
 
 
-def _roster_staff_ids(guild: Optional[discord.Guild], roster_staff: List[str], member_ids: List[int]) -> Set[int]:
-    """로스터 스태프로 이미 적힌 사람. 이름을 맞춘 여러 명이 한도를 벗어나지 않게 로스터 이름 하나에 앞선 한 명만 짝지음"""
-    keys = {normalize_nickname_for_comparison(name) for name in roster_staff}
-    found: Dict[str, int] = {}
-    for member_id in member_ids:
-        member = guild.get_member(member_id) if guild else None
-        if not isinstance(member, discord.Member):
-            continue
-        key = next((key for key in sorted(member_name_keys(member) & keys) if key not in found), None)
-        if key is not None:
-            found[key] = member.id
-    return set(found.values())
-
-
-async def _submit(interaction: discord.Interaction, request: dict, *, roster_staff: Optional[List[str]] = None) -> None:
-    """roster_staff는 스태프 권한 신청일 때 그 팀의 로스터 스태프"""
+async def _submit(interaction: discord.Interaction, request: dict, *, roster: Optional[TeamData] = None) -> None:
+    """roster는 스태프 권한 신청일 때 그 팀"""
     channel = interaction.channel
     try:
         # 신청 카드가 채널에 올라오므로 신청자에게 따로 답하지 않음. 앞 신청을 기다리다 응답 기한을 넘기지 않게 먼저 응답
@@ -396,11 +387,11 @@ async def _submit(interaction: discord.Interaction, request: dict, *, roster_sta
         if role_requests.is_requested(request['team'], request['kind'], set(request['members'])):
             await send_response(interaction, error_view("이미 신청한 사람은 다시 선택할 수 없습니다."))
             return
-        if roster_staff is not None:
+        if roster is not None:
             earlier = role_requests.requested_ids(request['team'], request['kind'])
             asked = set(request['members'])
-            listed = _roster_staff_ids(interaction.guild, roster_staff, [*sorted(earlier), *request['members']])
-            left = STAFF_LIMIT - len(roster_staff) - len(earlier - listed)
+            listed = {int(user_id) for name in roster.staff if (user_id := roster.account(name))}
+            left = STAFF_LIMIT - len(roster.staff) - len(earlier - listed)
             # 로스터 스태프 본인의 신청은 자리를 더 쓰지 않음
             if len(asked - listed) > max(left, 0):
                 await send_response(interaction, error_view(_staff_full_text(left)))
@@ -418,9 +409,6 @@ async def _submit(interaction: discord.Interaction, request: dict, *, roster_sta
             await send_response(interaction, error_view("신청을 올리지 못했습니다.\n다시 신청해주세요."))
             return
         role_requests.add(message.id, request)
-    BotManager.get_instance().get_team_data_manager().report_restricted(
-        request['team'], _present_members(interaction.guild, request),
-    )
     _record(interaction, request)
     logger.info(
         f"[권한신청] {TITLES[request['kind']]} 신청 - {request['letter']}조 {request['team']}, "
@@ -441,6 +429,7 @@ def _record(interaction: discord.Interaction, request: dict) -> None:
         players=names if request['kind'] == SUB else (),
         staff=names if request['kind'] == STAFF else (),
         change='\n'.join(detail),
+        ids={member.display_name: str(member.id) for member in found if member},
         applicant_id=None if request['status'] == PENDING else request['applicant'],
     )
 

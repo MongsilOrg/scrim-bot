@@ -1,14 +1,14 @@
 import json
 import os
 from datetime import date, datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, List, Optional
 from zoneinfo import ZoneInfo
 
 import discord
 
 from config.logging_config import get_logger
 from config.settings import settings
-from utils.validators import member_name_keys, normalize_nickname_for_comparison
+from utils.validators import normalize_nickname_for_comparison
 
 if TYPE_CHECKING:
     from models.team_data import TeamData
@@ -75,16 +75,6 @@ def load_json(path: str, kind: type):
         return data
     quarantine_file(path)
     return None
-
-
-def build_member_lookup(guild: Optional[discord.Guild]) -> Dict[str, discord.Member]:
-    lookup: Dict[str, discord.Member] = {}
-    if not guild:
-        return lookup
-    for member in guild.members:
-        for key in member_name_keys(member):
-            lookup[key] = member
-    return lookup
 
 
 KST = ZoneInfo('Asia/Seoul')

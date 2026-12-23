@@ -9,7 +9,7 @@ from bot.manager import BotManager
 from config.logging_config import get_logger
 from config.settings import settings
 from services import alerts, labs_logs
-from utils.helpers import build_member_lookup, effective_scrim_date, get_current_kst_time
+from utils.helpers import effective_scrim_date, get_current_kst_time
 from utils.layout_helpers import format_kr_date, inline_code, warning_view
 from utils.validators import normalize_nickname_for_comparison, normalize_team_name
 
@@ -36,10 +36,6 @@ PHASE_CANCELLED = 'cancelled'
 
 # 스크림 대시보드 갱신 요청, 등록은 commands.scrim 몫
 _dashboard_refresh_hook: Optional[Callable[[], None]] = None
-
-
-def _mentions(user_ids: Iterable[str]) -> str:
-    return ' '.join(f"<@{user_id}>" for user_id in user_ids)
 
 
 def set_dashboard_refresh_hook(hook: Optional[Callable[[], None]]) -> None:
@@ -165,66 +161,41 @@ class TeamDataManager:
     def fill_accounts(self) -> None:
         """계정이 비어 있는 이름을 채움. 계정을 저장하기 전에 만든 백업과, 신청 때 서버에 없던 이름이 해당"""
         grouped = [team for group in self.groups or [] for _, team, _ in group]
-        matches = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped])
-        if matches:
+        filled = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped])
+        if filled:
             self.save_backup()
-            self._report_same_names(matches)
+            for team, name in filled:
+                self._report_restricted(team, [name])
 
-    def _report_same_names(self, matches: List[team_accounts.Match], *, check_restriction: bool = True) -> None:
-        """이름이 겹치거나 참가가 제한된 선수와 이름이 같으면 막지 않고 운영진에게 확인을 요청"""
-        if not matches:
-            return
+    def _report_restricted(self, team: TeamData, names: List[str]) -> None:
+        """정한 계정이 아니어도 이름이 같은 계정의 참가가 제한되어 있으면 막지 않고 운영진에게 확인을 요청"""
         try:
-            self._send_same_names(matches, check_restriction)
-        except Exception as e:
-            logger.error(f"[팀데이터] 같은 이름 알림 실패: {e}", exc_info=True)
-
-    def _send_same_names(self, matches: List[team_accounts.Match], check_restriction: bool) -> None:
-        overlaps, changed, restricted = [], [], []
-        warning_manager = BotManager.get_instance().get_warning_manager()
-        now = get_current_kst_time()
-        check_time = datetime.combine(effective_scrim_date(now), now.timetz())
-        for match in matches:
-            if len(match.same_name) > 1:
-                dropped = [user_id for user_id in match.same_name if user_id not in match.accepted]
-                line = f"{inline_code(match.name)} {_mentions(match.accepted)}"
-                overlaps.append((match, line + (f", 제외 {_mentions(dropped)}" if dropped else "")))
-            if match.before and not set(match.before) & set(match.accepted):
-                changed.append((match, f"{inline_code(match.name)} {_mentions(match.accepted)}, 전에 저장한 계정 {_mentions(match.before)}"))
-            if not check_restriction:
-                continue
-            for user_id in [*match.same_name, None]:
-                found, until = warning_manager.is_restricted(user_id, match.name, check_time)
-                if found:
-                    who = f" {_mentions([user_id])}" if user_id else ""
-                    restricted.append((match, f"{inline_code(match.name)}{who} {format_kr_date(until)}까지"))
-                    break
-
-        for rows, title, head, tail in (
-            (overlaps, "같은 이름 확인", "명단의 이름과 같은 계정이 여럿입니다.\n계정이 둘 이상 적힌 선수는 신청자가 아니면 팀을 수정할 수 없습니다.", "팀원이 아닌 계정이 있으면 그 계정의 별명을 바꿔주세요."),
-            (changed, "팀원 계정 확인", "팀을 수정하면서 명단의 이름에 연결된 계정이 바뀌었습니다.", "같은 사람인지 확인해주세요."),
-            (restricted, "참가 제한 확인", "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", "같은 사람인지 확인해주세요."),
-        ):
-            # 재신청마다 같은 알림이 되풀이되지 않게 스크림마다 한 번만 보냄
+            warning_manager = BotManager.get_instance().get_warning_manager()
+            now = get_current_kst_time()
+            check_time = datetime.combine(effective_scrim_date(now), now.timetz())
             lines = []
-            for match, line in rows:
-                key = (title, normalize_nickname_for_comparison(match.name), frozenset(match.same_name))
-                if key not in self._reported_names:
-                    self._reported_names.add(key)
-                    lines.append(f"{inline_code(match.team)} {line}")
+            for match in team_accounts.find_matches(self._guild(), team, names):
+                ids = [str(member.id) for member in match.members]
+                key = (match.key, frozenset(ids))
+                # 재신청마다 같은 알림이 되풀이되지 않게 스크림마다 한 번만 보냄
+                if key in self._reported_names:
+                    continue
+                for user_id in [*ids, None]:
+                    found, until = warning_manager.is_restricted(user_id, match.name, check_time)
+                    if found:
+                        who = f" <@{user_id}>" if user_id else ""
+                        lines.append(f"{inline_code(team.name)} {inline_code(match.name)}{who} {format_kr_date(until)}까지")
+                        self._reported_names.add(key)
+                        break
             if lines:
-                self.spawn_task(alerts.send(
-                    self.client, warning_view("\n".join([head, *lines, tail]), title=title),
-                ), keep=True)
-
-    def report_restricted(self, team_name: str, members: List[discord.Member]) -> None:
-        """대타와 스태프 신청의 제한 확인은 서버 별명으로 하므로 고른 계정의 참가가 제한되어 있으면 알림"""
-        self._report_same_names([
-            team_accounts.Match(team_name, member.display_name, [str(member.id)], [str(member.id)]) for member in members
-        ])
+                self.spawn_task(alerts.send(self.client, warning_view("\n".join([
+                    "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", *lines, "같은 사람인지 확인해주세요.",
+                ]), title="참가 제한 확인")), keep=True)
+        except Exception as e:
+            logger.error(f"[팀데이터] 참가 제한 알림 실패: {e}", exc_info=True)
 
     def is_team_account(self, team: TeamData, user_id: str) -> bool:
-        return team.user_id == user_id or user_id in team_accounts.editor_ids(team, self._guild())
+        return team.user_id == user_id or user_id in team_accounts.account_ids(team)
 
     async def reset_team_data(self) -> None:
         try:
@@ -310,17 +281,16 @@ class TeamDataManager:
     async def check_member_restrictions(
         self,
         current_time: datetime,
-        new_team: Optional[TeamData] = None,
-        previous_members: Optional[List[str]] = None,
+        new_team: TeamData,
+        previous: Optional[TeamData] = None,
     ) -> Tuple[bool, str]:
-        member_names = list(new_team.all_members) if new_team else []
-        if previous_members is not None:
-            known = {normalize_nickname_for_comparison(name) for name in previous_members}
-            member_names = [
-                name for name in member_names
-                if normalize_nickname_for_comparison(name) not in known
-            ]
-        blocked = await self.find_restricted_members(current_time, member_names)
+        """previous가 있으면 새로 들어왔거나 계정이 바뀐 이름만 확인"""
+        names = team_accounts.changed_names(new_team, [previous] if previous else [])
+        # 계정을 고르기 전에 이름만으로 막으면 이름이 같은 다른 사람의 제한이 적용됨
+        skipped = {match.name for match in team_accounts.undecided(self._guild(), new_team)}
+        blocked = await self.find_restricted_members(
+            current_time, [(name, new_team.account(name)) for name in names if name not in skipped],
+        )
         if not blocked:
             return True, ""
         lines = [f"**{member}**: {until}까지" for member, until in blocked]
@@ -332,29 +302,20 @@ class TeamDataManager:
         )
 
     async def find_restricted_members(
-        self, current_time: datetime, member_names: List[str]
+        self, current_time: datetime, members: Iterable[Tuple[str, str]]
     ) -> List[Tuple[str, str]]:
-        """반환: 닉네임과 제한 해제일 문구. 판정 기준은 신청 중인 스크림 날짜."""
-        member_names = list(dict.fromkeys(member_names))
-        if not member_names:
-            return []
+        """members는 닉네임과 디스코드 ID. 반환: 닉네임과 제한 해제일 문구. 판정 기준은 신청 중인 스크림 날짜."""
         warning_manager = BotManager.get_instance().get_warning_manager()
 
         # 22시 이후 신청은 다음 날 스크림이라 오늘까지인 제한은 적용하지 않음
         check_time = datetime.combine(effective_scrim_date(current_time), current_time.timetz())
 
-        # 닉네임만으로 검사하면 개명으로 우회 가능
-        member_map = build_member_lookup(self._guild())
-
         found = []
-        for member in member_names:
-            resolved = member_map.get(normalize_nickname_for_comparison(member))
-            target_id = str(resolved.id) if resolved else None
-            restricted, restricted_until = warning_manager.is_restricted(
-                target_id, member, check_time
-            )
+        for name, user_id in members:
+            # 닉네임만으로 검사하면 개명으로 우회 가능
+            restricted, restricted_until = warning_manager.is_restricted(user_id or None, name, check_time)
             if restricted:
-                found.append((member, format_kr_date(restricted_until)))
+                found.append((name, format_kr_date(restricted_until)))
         return found
 
     def is_scrim_date_today(self, current_time: Optional[datetime] = None) -> bool:
@@ -380,10 +341,12 @@ class TeamDataManager:
 
     def log_action(self, action_type: str, user: discord.abc.User, team_name: str, *,
                    players: Iterable[str] = (), staff: Iterable[str] = (), change: str = '',
-                   applicant_id: Optional[object] = None) -> None:
+                   ids: Optional[Dict[str, str]] = None, applicant_id: Optional[object] = None) -> None:
         """팀 신청, 수정, 취소를 Labs 운영 화면의 기록에 남김"""
         try:
-            labs_logs.record(action_type, user, team_name, players=players, staff=staff, change=change, applicant_id=applicant_id)
+            labs_logs.record(
+                action_type, user, team_name, players=players, staff=staff, change=change, ids=ids, applicant_id=applicant_id,
+            )
             self.spawn_task(labs_logs.flush(), keep=True)
         except Exception as e:
             logger.error(f"[팀데이터] 기록 저장 실패: {e}", exc_info=True)
@@ -410,12 +373,12 @@ class TeamDataManager:
                     return False, reason
 
                 team.user_id = str(user.id)
-                matches = team_accounts.fill(self._guild(), [team], applicant_id=team.user_id)
+                team_accounts.fill(self._guild(), [team])
                 self.teams[team_name] = team
                 self._mmr_dirty = True
 
             self.save_backup()
-            self._report_same_names(matches)
+            self._report_restricted(team, team.all_members)
             self.request_dashboard_refresh()
             return True, ""
 
@@ -448,9 +411,8 @@ class TeamDataManager:
             return own
         self.fill_accounts()
         # 예비팀에서 온 대타는 두 팀에 있고, 나중에 저장한 팀이 지금 팀
-        guild = self._guild()
         for team_name, team_data in reversed(self.teams.items()):
-            if user_id in team_accounts.editor_ids(team_data, guild):
+            if user_id in team_accounts.account_ids(team_data):
                 return team_name
         return own
 
@@ -532,13 +494,9 @@ class TeamDataManager:
                 return False, f"이미 신청된 팀명입니다: **{new_team.name}**\n다른 팀명을 입력해주세요."
 
             previous = [self.teams[name] for name in (reserve, old_team_name) if name]
-            team_accounts.carry(new_team, previous, self._guild())
-            matches = team_accounts.fill(self._guild(), [new_team], applicant_id=new_team.user_id or '')
-            for match in matches:
-                key = normalize_nickname_for_comparison(match.name)
-                match.before = next((team.accounts[key] for team in previous if team.accounts.get(key)), [])
-            # 선수가 별명을 바꿨고 그 이름을 쓰는 다른 사람도 없으면 앞서 저장한 계정을 유지
             team_accounts.carry(new_team, previous)
+            team_accounts.fill(self._guild(), [new_team])
+            changed = team_accounts.changed_names(new_team, previous)
 
             del self.teams[old_team_name]
             if reserve:
@@ -551,8 +509,8 @@ class TeamDataManager:
             self._mmr_dirty = True
         self.save_backup()
         # 조편성 뒤 로스터 변경은 결과 카드가 참가 제한을 이미 표시
-        self._report_same_names(matches, check_restriction=enforce_rules)
         if enforce_rules:
+            self._report_restricted(new_team, changed)
             self.request_dashboard_refresh()
         return True, ""
 

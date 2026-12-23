@@ -42,7 +42,7 @@ class MemberRestrictionScopeTest(unittest.TestCase):
         wm = FakeWarningManager(restricted)
         mgr = make_manager(existing_teams, wm)
         allowed, msg = asyncio.run(
-            mgr.check_member_restrictions(self.NOW, new_team=new_team, previous_members=previous_members)
+            mgr.check_member_restrictions(self.NOW, new_team, previous_members and TeamData(name='이전', players=previous_members))
         )
         return allowed, msg, wm
 

@@ -6,7 +6,7 @@ import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
 
 from commands.ui.roster_views import GroupRosterView, build_rest_day_guide_view
-from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, warning_view
+from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, inline_code, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests, team_accounts
@@ -27,6 +27,7 @@ logger = get_logger('discord_service')
 GROUP_IMAGE_FILENAME = 'group_mmr_table.png'
 # 봇 권한이 사라지면 전원이 실패해 메시지 글자 수 한도를 넘음
 MAX_FAILED_MEMBERS = 20
+MAX_SAME_NAMES = 5
 
 
 class DiscordService:
@@ -313,6 +314,20 @@ class DiscordService:
             lines.append(f"외 {len(failed) - MAX_FAILED_MEMBERS}명")
         await self._alert('\n'.join(lines), "조 역할")
 
+    async def _alert_undecided(self, undecided: List[team_accounts.NameMatch]) -> None:
+        if not undecided:
+            return
+        lines = ["계정이 정해지지 않아 조 역할을 주지 않았습니다."]
+        for match in undecided[:MAX_FAILED_MEMBERS]:
+            mentions = [f"<@{member.id}>" for member in match.members[:MAX_SAME_NAMES]]
+            if len(match.members) > MAX_SAME_NAMES:
+                mentions.append(f"외 {len(match.members) - MAX_SAME_NAMES}개")
+            lines.append(f"{inline_code(match.team)} {inline_code(match.name)} {' '.join(mentions)}")
+        if len(undecided) > MAX_FAILED_MEMBERS:
+            lines.append(f"외 {len(undecided) - MAX_FAILED_MEMBERS}명")
+        lines.append("로스터 변경에서 계정을 선택해주세요.")
+        await self._alert('\n'.join(lines), "팀원 계정 확인")
+
     async def handle_discord_roles(self, guild: discord.Guild, groups: List[List]) -> None:
         try:
             started = time.monotonic()
@@ -325,6 +340,7 @@ class DiscordService:
                 else:
                     logger.error(f"[Discord] 역할을 찾을 수 없음, 이 조는 역할 갱신 생략 - 역할: {role_name}")
 
+            undecided = []
             today_participants = {letter: set() for letter in group_roles.keys()}
             for group_idx, group in enumerate(groups):
                 if not group:
@@ -334,7 +350,8 @@ class DiscordService:
                     continue
                 teams = [team_data for _, team_data, _ in group]
                 team_accounts.fill(guild, teams)
-                today_participants[group_letter].update(*(team_accounts.account_ids(team, guild=guild) for team in teams))
+                today_participants[group_letter].update(*map(team_accounts.account_ids, teams))
+                undecided += [match for team in teams for match in team_accounts.undecided(guild, team)]
 
             role_updates = self._build_role_updates(guild, group_roles, today_participants)
             applying = time.monotonic()
@@ -342,6 +359,7 @@ class DiscordService:
             changes = sum(len(remove) + len(add) for _, remove, add in role_updates)
             logger.info(f"[Discord] 조 역할 갱신 - 멤버 {len(role_updates)}명, 변경 {changes}건, 전체 {time.monotonic() - started:.1f}초, 적용 {time.monotonic() - applying:.1f}초")
             await self._alert_failed_roles(failed)
+            await self._alert_undecided(undecided)
 
         except Exception as e:
             logger.error(f"[Discord] 역할 처리 실패: {e}", exc_info=True)

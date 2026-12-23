@@ -57,7 +57,7 @@ class RoleUpdatesTest(unittest.IsolatedAsyncioTestCase):
 class FailedRoleAlertTest(unittest.IsolatedAsyncioTestCase):
     async def _assign(self, members, participants):
         service = DiscordService(processor=SimpleNamespace(client='client'), team_data_manager=SimpleNamespace())
-        guild = SimpleNamespace(roles=[A, B], members=members)
+        guild = SimpleNamespace(roles=[A, B], members=members, get_member={m.id: m for m in members}.get)
         groups = [[('팀', TeamData(name='팀', players=participants), 0)]]
         send = AsyncMock(return_value=True)
         with patch.object(discord_service.settings, 'GROUP_CHANNEL_IDS', {'A': 1, 'B': 2}), \
@@ -68,7 +68,7 @@ class FailedRoleAlertTest(unittest.IsolatedAsyncioTestCase):
 
     def _named(self, name, user_id, roles):
         m = member(name, roles)
-        m.id, m.name, m.nick, m.global_name = user_id, name, None, None
+        m.id, m.name, m.nick, m.global_name, m.bot = user_id, name, None, None, False
         return m
 
     async def test_failed_member_is_listed(self):

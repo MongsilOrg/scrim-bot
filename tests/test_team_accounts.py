@@ -5,7 +5,7 @@ from unittest import mock
 import discord
 
 from commands import team_pipeline
-from models import team_accounts
+from models import team_accounts, user_team_cache
 from models import team_data_manager as manager_module
 from models.team_data import TeamData
 from services import discord_service
@@ -21,11 +21,11 @@ class FakeRole(SimpleNamespace):
         return False
 
 
-def person(user_id, nick=None, *, global_name=None, name=None, roles=()):
+def person(user_id, nick=None, *, global_name=None, name=None, roles=(), bot=False):
     name = name or f'user{user_id}'
     return SimpleNamespace(
         id=user_id, nick=nick, global_name=global_name, name=name,
-        display_name=nick or global_name or name, roles=list(roles),
+        display_name=nick or global_name or name, roles=list(roles), bot=bot, mention=f'<@{user_id}>',
     )
 
 
@@ -55,6 +55,8 @@ class AccountCase(unittest.IsolatedAsyncioTestCase):
         for target in (
             mock.patch.object(manager_module, 'BotManager', **{'get_instance.return_value': bot}),
             mock.patch.object(manager_module.alerts, 'send', self._alert),
+            mock.patch.object(user_team_cache, '_cache', {}),
+            mock.patch.object(user_team_cache, 'save_json_atomic'),
         ):
             target.start()
             self.addCleanup(target.stop)
@@ -112,60 +114,76 @@ class FindTeamTest(AccountCase):
 
 
 class SameNameTest(AccountCase):
-    async def test_server_nickname_wins_over_the_global_name(self):
-        self.guild.members.append(person(9, '다른별명', global_name='나'))
+    def _last_team(self, **accounts):
+        user_team_cache.save('1', TeamData(name='알파팀', accounts={name: [user_id] for name, user_id in accounts.items()}))
 
-        team = await self._apply()
+    def _undecided(self, team):
+        return [(match.name, [member.id for member in match.members]) for match in team_accounts.undecided(self.guild, team)]
 
-        self.assertEqual(team.accounts['나'], ['2'])
-        self.assertEqual(len(self.alerts), 1)
-        self.assertIn('`나` <@2>, 제외 <@9>', self.alerts[0])
-
-    async def test_accounts_sharing_a_nickname_are_kept_and_reported_once(self):
-        self.guild.members.append(person(9, '나'))
-
-        team = await self._apply()
-        await self.manager.remove_team('알파팀')
-        await self._apply()
-
-        self.assertEqual(team.accounts['나'], ['2', '9'])
-        self.assertEqual(len(self.alerts), 1)
-        self.assertIn('같은 이름 확인', self.alerts[0])
-        self.assertIn('`나` <@2> <@9>', self.alerts[0])
-
-    async def test_applicant_is_always_accepted_for_the_own_name(self):
+    async def test_applicant_comes_first_for_the_own_name(self):
         self.guild.members.append(person(9, '글로벌'))
-        self.applicant.nick, self.applicant.global_name = '별명', '글로벌'
-        self.applicant.display_name = '별명'
+        self.applicant.nick = self.applicant.display_name = '별명'
+        self.applicant.global_name = '글로벌'
+        self._last_team(글로벌='9')
 
         team = await self._apply(players=('글로벌', '나', '다'))
 
         self.assertEqual(team.accounts['글로벌'], ['1'])
 
-    async def test_shared_name_cannot_edit_until_one_account_is_left(self):
-        impostor = person(9, '나')
-        self.guild.members.append(impostor)
+    async def test_account_of_the_last_application_comes_before_the_server_nickname(self):
+        self.guild.members.append(person(9, '별명', global_name='나'))
+        self._last_team(나='9')
+
+        self.assertEqual((await self._apply()).accounts['나'], ['9'])
+
+    async def test_last_account_is_ignored_after_it_stopped_using_the_name(self):
+        self.guild.members.append(person(9, '새이름'))
+        self._last_team(나='9')
+
+        self.assertEqual((await self._apply()).accounts['나'], ['2'])
+
+    async def test_server_nickname_comes_before_the_display_name(self):
+        self.guild.members.insert(0, person(9, global_name='나'))
+
+        self.assertEqual((await self._apply()).accounts['나'], ['2'])
+        self.assertEqual(self.alerts, [])
+
+    async def test_visible_name_comes_before_the_hidden_name(self):
+        self.guild.members += [person(8, '별명', global_name='라'), person(9, global_name='라')]
+
+        self.assertEqual((await self._apply(players=('가', '나', '라'))).accounts['라'], ['9'])
+
+    async def test_accounts_with_the_same_nickname_are_left_open(self):
+        self.guild.members += [person(9, '나'), person(8, '별명', global_name='나'), person(7, '나', bot=True)]
+
         team = await self._apply()
-        for member in (self.mate, impostor):
-            self.assertIsNone(self.manager.find_user_team(str(member.id), member=member))
-            self.assertFalse(self.manager.is_team_account(team, str(member.id)))
-        self.assertEqual(self.manager.find_user_team('1', member=self.applicant), '알파팀')
 
-        impostor.nick = impostor.display_name = '바꾼이름'
-        self.guild.members.append(person(10, '나'))
+        self.assertNotIn('나', team.accounts)
+        self.assertEqual(self._undecided(team), [('나', [2, 9, 8])])
+        self.assertFalse(self.manager.is_team_account(team, '2'))
+        self.assertEqual(self.alerts, [])
 
-        self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
-        self.assertIsNone(self.manager.find_user_team('9', member=impostor))
-        self.assertEqual(team_accounts.account_ids(team, guild=self.guild), {'1', '2', '3'})
+    async def test_backup_with_two_accounts_is_decided_again(self):
+        self.guild.members += [person(9, global_name='나'), person(8, '다')]
+        team = TeamData.from_dict('알파팀', {
+            'players': ['가', '나', '다'], 'user_id': '1', 'accounts': {'가': ['1'], '나': ['2', '9'], '다': ['3', '8']},
+        })
+        self.manager.teams = {'알파팀': team}
 
-        # 서버 별명을 바꿔도 전역 이름은 그대로일 수 있음
-        impostor.global_name = '나'
-        self.assertEqual(self.manager.find_user_team('2', member=self.mate), '알파팀')
+        self.manager.fill_accounts()
 
-        # 저장한 계정은 그대로라 별명을 되돌리면 다시 막고, 제재 대상은 운영진이 고름
-        impostor.nick = impostor.display_name = '나'
-        self.assertIsNone(self.manager.find_user_team('2', member=self.mate))
-        self.assertEqual(team_accounts.account_ids(team, ['나']), {'2', '9'})
+        self.assertEqual(team.member_ids, {'가': '1', '나': '2'})
+        self.assertEqual(self._undecided(team), [('다', [3, 8])])
+
+    async def test_account_that_left_the_server_is_replaced(self):
+        team = await self._apply()
+        self.guild.members.remove(self.mate)
+        self.manager.fill_accounts()
+        self.assertEqual(team.accounts['나'], ['2'])
+
+        self.guild.members.append(person(9, '나'))
+        self.manager.fill_accounts()
+        self.assertEqual(team.accounts['나'], ['9'])
 
     async def test_global_name_of_the_applicant_does_not_take_the_name_of_a_player(self):
         self.applicant.global_name = '나'
@@ -195,31 +213,56 @@ class SameNameTest(AccountCase):
 
         self.assertEqual((team.accounts['나'], team.accounts['엠나']), (['2'], ['9']))
 
-    async def test_restricted_account_with_the_same_name_is_reported_without_a_refusal(self):
-        self.guild.members.append(person(9, '나'))
+
+class RestrictionTest(AccountCase):
+    def setUp(self):
+        super().setUp()
+        self.guild.members.append(person(9, '별명', global_name='나'))
+
+    def _restrict(self, restricted):
         self.warnings.is_restricted.side_effect = (
-            lambda user_id, name, when: (True, '2026-12-31') if user_id == '9' else (False, None)
+            lambda user_id, name, when: (True, '2026-12-31') if user_id == restricted else (False, None)
         )
+
+    async def _check(self, team, previous=None):
+        return await self.manager.check_member_restrictions(manager_module.get_current_kst_time(), team, previous)
+
+    async def test_namesake_is_reported_once_without_a_refusal(self):
+        self._restrict('9')
 
         await self._apply()
+        await self.manager.remove_team('알파팀')
+        team = await self._apply()
 
-        self.assertIn('알파팀', self.manager.teams)
-        restricted = [text for text in self.alerts if '참가 제한 확인' in text]
-        self.assertEqual(len(restricted), 1)
-        self.assertIn('`나` <@9> 12월 31일', restricted[0])
-
-    async def test_restricted_sub_is_reported_even_under_another_name(self):
-        self.warnings.is_restricted.side_effect = (
-            lambda user_id, name, when: (True, '2026-12-31') if user_id == '9' else (False, None)
-        )
-
-        self.manager.report_restricted('알파팀', [person(8, '대타'), person(9, '새이름')])
-
+        self.assertTrue((await self._check(team))[0])
         self.assertEqual(len(self.alerts), 1)
-        self.assertIn('`알파팀` `새이름` <@9> 12월 31일', self.alerts[0])
+        self.assertIn('참가 제한 확인', self.alerts[0])
+        self.assertIn('`알파팀` `나` <@9> 12월 31일', self.alerts[0])
+
+    async def test_saved_account_is_refused_even_under_another_name(self):
+        self._restrict('2')
+        self.mate.nick = self.mate.display_name = '새이름'
+
+        allowed, text = await self._check(TeamData(name='알파팀', players=['가', '나', '다'], accounts={'나': ['2']}))
+
+        self.assertFalse(allowed)
+        self.assertIn('**나**: 12월 31일', text)
+
+    async def test_edit_checks_the_name_whose_account_changed(self):
+        self._restrict('9')
+        before = await self._apply()
+        after = TeamData(name='알파팀', players=before.players, accounts={**before.accounts, '나': ['9']})
+
+        self.assertTrue((await self._check(before, before))[0])
+        self.assertFalse((await self._check(after, before))[0])
+
+    async def test_name_waiting_for_a_choice_is_not_refused(self):
+        self.guild.members.append(person(8, '나'))
+        self._restrict(None)
+
+        self.assertTrue((await self._check(TeamData(name='알파팀', players=['나'])))[0])
 
     async def test_failed_alert_does_not_fail_the_application(self):
-        self.guild.members.append(person(9, '나'))
         self.warnings.is_restricted.side_effect = RuntimeError('broken')
 
         with self.assertLogs('scrim-bot.team_data_manager', level='ERROR'):
@@ -244,17 +287,16 @@ class EditTest(AccountCase):
         self.assertEqual(edited.accounts, {'가': ['1'], '나': ['2'], '라': ['4']})
         self.assertEqual(self.alerts, [])
 
-    async def test_name_handed_to_another_person_is_matched_again(self):
+    async def test_name_taken_by_another_person_stays_with_the_saved_account(self):
         await self._apply()
         self.mate.nick = self.mate.display_name = '새이름'
         self.guild.members.append(person(9, '나'))
 
         edited = await self._replace(('가', '나', '다'))
 
-        self.assertEqual(edited.accounts['나'], ['9'])
-        self.assertEqual(len(self.alerts), 1)
-        self.assertIn('팀원 계정 확인', self.alerts[0])
-        self.assertIn('`나` <@9>, 전에 저장한 계정 <@2>', self.alerts[0])
+        self.assertEqual(edited.accounts['나'], ['2'])
+        match, = team_accounts.same_names(self.guild, edited)
+        self.assertEqual((match.account, [member.id for member in match.members]), ('2', [2, 9]))
 
     async def test_renamed_player_stays_when_another_player_is_replaced(self):
         await self._apply()
@@ -345,6 +387,23 @@ class GroupRoleTest(AccountCase):
             sorted((member.id, bool(remove), bool(add)) for member, remove, add in updates),
             [(1, False, True), (2, False, True), (3, False, True), (9, True, False)],
         )
+
+    async def test_name_without_a_decided_account_gets_no_role_and_is_reported(self):
+        role = FakeRole(name='A조')
+        self.guild.members.append(person(9, '나'))
+        team = await self._apply()
+        self.guild.roles = [role]
+        service = DiscordService(processor=SimpleNamespace(client=None), team_data_manager=SimpleNamespace())
+        service._apply_role_updates = mock.AsyncMock(return_value=[])
+
+        with mock.patch.object(discord_service.settings, 'GROUP_CHANNEL_IDS', {'A': 1}):
+            await service.handle_discord_roles(self.guild, [[('알파팀', team, 0.0)]])
+
+        self.assertEqual({member.id for member, _, _ in service._apply_role_updates.await_args.args[0]}, {1, 3})
+        self.assertEqual(self.alerts, [
+            '## 팀원 계정 확인\n계정이 정해지지 않아 조 역할을 주지 않았습니다.\n`알파팀` `나` <@2> <@9>\n'
+            '로스터 변경에서 계정을 선택해주세요.'
+        ])
 
 
 class SanctionTargetTest(AccountCase):

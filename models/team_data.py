@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from utils.helpers import get_current_kst_time
+from utils.validators import normalize_nickname_for_comparison
 
 
 @dataclass
@@ -17,7 +18,7 @@ class TeamData:
     updated_at: Optional[datetime] = None
     is_seed: bool = False
     seed_name: Optional[str] = None
-    # 정규화한 이름마다 신청할 때 정한 디스코드 계정 ID
+    # 정규화한 이름마다 정한 디스코드 계정 ID 하나, 예전 백업과 형식이 같은 목록
     accounts: Dict[str, List[str]] = field(default_factory=dict)
     
     def __post_init__(self):
@@ -29,7 +30,17 @@ class TeamData:
     @property
     def all_members(self) -> List[str]:
         return self.players + self.staff
-    
+
+    def account(self, name: str) -> str:
+        """정해지지 않은 이름은 빈 문자열"""
+        ids = self.accounts.get(normalize_nickname_for_comparison(name)) or []
+        return ids[0] if len(ids) == 1 else ''
+
+    @property
+    def member_ids(self) -> Dict[str, str]:
+        """계정이 정해진 이름과 그 디스코드 ID"""
+        return {name: user_id for name in self.all_members if (user_id := self.account(name))}
+
     def to_dict(self) -> Dict:
         result = {
             'players': self.players,

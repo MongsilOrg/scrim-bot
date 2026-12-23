@@ -24,7 +24,10 @@ def get(user_id: str) -> Optional[dict]:
 
 def save(user_id: str, team: TeamData) -> None:
     cache = _load()
-    cache[user_id] = {"team_name": team.name, "players": list(team.players), "staff": list(team.staff)}
+    cache[user_id] = {
+        "team_name": team.name, "players": list(team.players), "staff": list(team.staff),
+        "accounts": {key: list(ids) for key, ids in team.accounts.items()},
+    }
     try:
         save_json_atomic(CACHE_PATH, cache, indent=2)
     except OSError as e:

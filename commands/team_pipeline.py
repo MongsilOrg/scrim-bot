@@ -1,11 +1,13 @@
 import asyncio
 import dataclasses
+import functools
 import time
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import discord
 
 from bot.manager import BotManager
+from commands.ui.account_views import AccountResultView, AccountSelectView, account_note
 from commands.ui.warning_modals import REASON_TYPE, send_sanction_dm
 from utils.scrim_history import record_assignment
 from config.logging_config import get_logger
@@ -14,7 +16,7 @@ from models import role_requests, team_accounts, user_team_cache
 from models.team_data import TeamData
 from services import alerts
 from utils.helpers import get_current_kst_time, get_group_role_mention
-from utils.layout_helpers import info_view, inline_code, send_error_message, update_temp_message, warning_view
+from utils.layout_helpers import error_view, info_view, inline_code, send_error_message, update_temp_message, warning_view
 from utils.validators import (
     build_team_mmr_line,
     build_test_account_notice,
@@ -40,6 +42,11 @@ MAINTENANCE_SKIP_NOTICE = (
     "점검이 끝나면 자동으로 확인하고 결과를 DM으로 보냅니다.\n"
     "닉네임에 오타가 없는지 한 번 더 확인해주세요."
 )
+
+
+def _guild() -> Optional[discord.Guild]:
+    client = BotManager.get_instance().get_client()
+    return client.get_guild(settings.GUILD_ID) if client else None
 
 
 async def _handle_pipeline_exception(
@@ -97,7 +104,7 @@ async def _validate_team_rules(
     *,
     is_edit: bool,
     original_team_name: Optional[str] = None,
-    original_members: Optional[List[str]] = None,
+    previous: Optional[TeamData] = None,
 ) -> Tuple[bool, bool]:
     """반환: 통과 여부, 서버 점검 여부."""
     team_name = team_data.name
@@ -111,7 +118,7 @@ async def _validate_team_rules(
 
     if local_error is None:
         is_allowed, err = await team_data_manager.check_member_restrictions(
-            current_time, new_team=team_data, previous_members=original_members
+            current_time, team_data, previous
         )
         if not is_allowed:
             local_error = err
@@ -136,8 +143,7 @@ async def _validate_team_rules(
 
     # 서버 확인과 게임 확인을 모두 실행해 한 번에 모든 실패를 보여줌
     guild_missing: List[str] = []
-    client = BotManager.get_instance().get_client()
-    guild = client.get_guild(settings.GUILD_ID) if client else None
+    guild = _guild()
     if guild:
         _, guild_missing = validate_members_in_guild(guild, real_members)
 
@@ -213,6 +219,88 @@ async def _update_mmr_background(team_data_manager: "TeamDataManager", channel) 
         logger.error(f"[팀파이프라인] MMR 메시지 업데이트 실패: {e}", exc_info=True)
 
 
+async def _ask_accounts(
+    temp_message: discord.Message, team: TeamData, *, label: str, closed_text: str,
+    retry: Callable[[discord.Interaction, discord.Message], Awaitable[None]],
+) -> bool:
+    """계정을 정하지 못한 이름이 있으면 선택 화면을 표시. 고른 뒤에는 마감과 중복까지 처음부터 다시 확인"""
+    matches = team_accounts.undecided(_guild(), team)
+    if not matches:
+        return False
+
+    async def on_submit(interaction: discord.Interaction, chosen: Dict[str, List[str]], message: discord.Message) -> None:
+        team.accounts.update(chosen)
+        await retry(interaction, message)
+
+    view = AccountSelectView(matches, label=label, closed_text=closed_text, on_submit=on_submit)
+    await view.show(temp_message.edit)
+    logger.info(f"[계정선택] {team.name} | 이름: [{', '.join(match.name for match in matches)}]")
+    return True
+
+
+async def _show_result(
+    temp_message: discord.Message, text: str, color: discord.Color, *,
+    team: TeamData, viewer: discord.abc.User, is_roster_change: bool = False, group_letter: Optional[str] = None,
+) -> None:
+    """보는 사람이 아닌 팀원의 이름을 여러 계정이 쓰면 정한 계정을 함께 표시"""
+    matches = _changeable(team, viewer)
+    if not matches:
+        await update_temp_message(temp_message, text, color)
+        return
+
+    async def on_change(interaction: discord.Interaction) -> None:
+        await _open_account_change(interaction, team.name, is_roster_change=is_roster_change, group_letter=group_letter)
+
+    text = "\n".join([text, "", *map(account_note, matches)])
+    try:
+        await temp_message.edit(
+            view=AccountResultView(text, color, message=temp_message, on_change=on_change),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    except Exception as e:
+        logger.error(f"[팀파이프라인] 결과 카드 표시 실패: {e}", exc_info=True)
+
+
+def _changeable(team: TeamData, viewer: discord.abc.User) -> List[team_accounts.NameMatch]:
+    return [
+        match for match in team_accounts.same_names(_guild(), team)
+        if match.account and match.account != str(viewer.id)
+    ]
+
+
+async def _open_account_change(
+    interaction: discord.Interaction, team_name: str, *, is_roster_change: bool, group_letter: Optional[str],
+) -> None:
+    team = BotManager.get_instance().get_team_data_manager().get_team_data(team_name)
+    matches = _changeable(team, interaction.user) if team else []
+    if not matches:
+        await interaction.response.edit_message(view=error_view(NO_ACCOUNT_TO_CHANGE_TEXT))
+        return
+
+    async def on_submit(interaction: discord.Interaction, chosen: Dict[str, List[str]], message: discord.Message) -> None:
+        # 화면을 열어 둔 사이 바뀐 명단을 덮어쓰지 않게 지금 팀에서 계정만 바꿈
+        current = BotManager.get_instance().get_team_data_manager().get_team_data(team_name)
+        if current is None:
+            await update_temp_message(message, NO_ACCOUNT_TO_CHANGE_TEXT, discord.Color.red())
+            return
+        keys = {normalize_nickname_for_comparison(name) for name in current.all_members}
+        await process_team_edit(
+            interaction,
+            group_letter=group_letter,
+            original_team_name=team_name,
+            original_team_data=current,
+            new_team_data=dataclasses.replace(
+                current, accounts={key: ids for key, ids in chosen.items() if key in keys},
+            ),
+            temp_message=message,
+            is_roster_change=is_roster_change,
+        )
+
+    view = AccountSelectView(matches, label="저장", closed_text="계정을 바꾸지 않았습니다.", on_submit=on_submit)
+    await view.show(interaction.response.edit_message)
+
+
+NO_ACCOUNT_TO_CHANGE_TEXT = "바꿀 수 있는 계정이 없습니다."
 NOT_TEAM_ACCOUNT_TEXT = "이 팀의 신청자와 팀원만 수정할 수 있습니다."
 
 
@@ -230,6 +318,9 @@ async def process_team_registration(
 
         if not await _validate_inputs(team_data, temp_message):
             return
+
+        team_data.user_id = user_id
+        team_accounts.fill(_guild(), [team_data])
 
         all_members = team_data.all_members
         has_test_account = any(team_processor.is_test_account(member) for member in all_members)
@@ -253,6 +344,13 @@ async def process_team_registration(
         if not passed:
             return
 
+        if await _ask_accounts(
+            temp_message, team_data, label="신청",
+            closed_text="팀을 신청하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.",
+            retry=lambda new_interaction, message: process_team_registration(new_interaction, team_data, message),
+        ):
+            return
+
         team_mmr = await _fetch_team_mmr_or(team_processor, team_data, 0.0)
         team_data.mmr = team_mmr
 
@@ -267,7 +365,10 @@ async def process_team_registration(
 
         players_str = ', '.join(team_data.players) if team_data.players else '없음'
         staff_str = ', '.join(team_data.staff) if team_data.staff else '없음'
-        team_data_manager.log_action("신청", interaction.user, team_name, players=team_data.players, staff=team_data.staff)
+        team_data_manager.log_action(
+            "신청", interaction.user, team_name,
+            players=team_data.players, staff=team_data.staff, ids=team_data.member_ids,
+        )
         logger.info(f"[팀신청] {team_name} | MMR: {team_mmr:.2f} | 선수: [{players_str}] | 스태프: [{staff_str}]")
 
         if is_maintenance:
@@ -285,7 +386,7 @@ async def process_team_registration(
                 f"스태프: {staff_str}\n"
                 f"{build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account)}"
             )
-        await update_temp_message(temp_message, success_msg, discord.Color.green())
+        await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
 
         schedule_mmr_refresh(team_data_manager, interaction.channel)
 
@@ -323,9 +424,9 @@ async def process_team_edit(
         team_data_manager = BotManager.get_instance().get_team_data_manager()
         team_processor = BotManager.get_instance().get_team_processor()
 
+        current = team_data_manager.get_team_data(original_team_name)
         if not is_roster_change:
             # 창을 열어 둔 사이 팀이 바뀔 수 있어 제출할 때 다시 확인. 없어진 팀은 replace_team이 안내
-            current = team_data_manager.get_team_data(original_team_name)
             if current and not team_data_manager.is_team_account(current, user_id):
                 logger.warning(f"[팀수정거부] {original_team_name} | 사유: 팀 계정 아님 | 요청자: {interaction.user}")
                 await update_temp_message(temp_message, NOT_TEAM_ACCOUNT_TEXT, discord.Color.red())
@@ -333,23 +434,37 @@ async def process_team_edit(
             if not await _validate_inputs(new_team_data, temp_message):
                 return
 
+        # 관리자가 수정해도 신청자 user_id 유지, 예비팀으로 바꾸면 신청자와 MMR 대체값은 예비팀 것
+        reserve = team_data_manager.find_reserve(new_team_name) if is_roster_change else None
+        owner = reserve or original_team_data
+        new_team_data.user_id = owner.user_id or user_id
+        new_team_data.created_at = owner.created_at
+        team_accounts.carry(new_team_data, [team for team in (reserve, current) if team])
+        team_accounts.fill(_guild(), [new_team_data])
+
         is_maintenance = False
         if not is_roster_change:
             passed, is_maintenance = await _validate_team_rules(
                 team_data_manager, team_processor, new_team_data, temp_message,
                 is_edit=True, original_team_name=original_team_name,
-                original_members=original_team_data.all_members,
+                previous=current or original_team_data,
             )
             if not passed:
                 return
 
-        # 관리자가 수정해도 신청자 user_id 유지, 예비팀으로 바꾸면 신청자와 MMR 대체값은 예비팀 것
-        reserve = team_data_manager.find_reserve(new_team_name) if is_roster_change else None
-        owner = reserve or original_team_data
+        if await _ask_accounts(
+            temp_message, new_team_data, label="저장" if is_roster_change else "수정",
+            closed_text=ROSTER_CLOSED_TEXT if is_roster_change else "팀을 수정하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.",
+            retry=lambda new_interaction, message: process_team_edit(
+                new_interaction, group_letter=group_letter, original_team_name=original_team_name,
+                original_team_data=original_team_data, new_team_data=new_team_data, temp_message=message,
+                is_roster_change=is_roster_change, apply_warning=apply_warning, warning_reason=warning_reason,
+            ),
+        ):
+            return
+
         new_team_mmr = await _fetch_team_mmr_or(team_processor, new_team_data, owner.mmr)
 
-        new_team_data.user_id = owner.user_id or str(interaction.user.id)
-        new_team_data.created_at = owner.created_at
         new_team_data.updated_at = get_current_kst_time()
         replaced, replace_reason = await team_data_manager.replace_team(
             original_team_name, new_team_data, new_team_mmr, enforce_rules=not is_roster_change
@@ -371,7 +486,7 @@ async def process_team_edit(
             validated=not is_roster_change,
         )
 
-        added, removed = _log_edit_diff(
+        diff = _log_edit_diff(
             interaction, team_data_manager, original_team_name, original_team_data, new_team_data, new_team_mmr
         )
 
@@ -393,10 +508,13 @@ async def process_team_edit(
             if roster_warnings:
                 logger.info(f"[로스터변경경고] {new_team_name} | {' / '.join(roster_warnings)}")
 
-        await _send_edit_result(
-            temp_message, team_processor, original_team_name, new_team_data, new_team_mmr,
-            added, removed, is_maintenance, roster_warnings=roster_warnings,
+        show_result = functools.partial(
+            _send_edit_result, temp_message, team_processor, new_team_data, new_team_mmr, diff, is_maintenance,
+            roster_warnings=roster_warnings, viewer=interaction.user,
+            is_roster_change=is_roster_change, group_letter=group_letter,
         )
+        # 버튼 화면이 둘이면 앞의 것이 10분 뒤 제재 결과를 덮어써서, 제재 뒤에 다시 그릴 카드에는 버튼을 넣지 않음
+        await show_result(changeable=not (is_roster_change and apply_warning))
 
         if is_roster_change and apply_warning:
             # 권한 신청 승인으로 이미 제재를 받은 선수는 뺌. 팀이 그대로면 로스터에 남은 선수도 뺌
@@ -414,12 +532,7 @@ async def process_team_edit(
                     interaction, original_team_data, targets, warning_reason, granted=granted,
                 )
                 role_requests.mark_roster_sanctioned(granted)
-            if sanction_line:
-                await _send_edit_result(
-                    temp_message, team_processor, original_team_name, new_team_data, new_team_mmr,
-                    added, removed, is_maintenance,
-                    roster_warnings=roster_warnings, sanction_line=sanction_line,
-                )
+            await show_result(sanction_line=sanction_line)
         if is_roster_change:
             if group_letter:
                 await update_group_announcement(group_letter)
@@ -449,16 +562,15 @@ def _record_roster_change(
     team_data_manager: "TeamDataManager", team_processor: "TeamProcessor", team_name: str,
 ) -> None:
     # 대타가 시즌 통계에 포함되도록 바뀐 조 구성을 한 줄 더 남김
-    client = BotManager.get_instance().get_client()
     team_data_manager.spawn_task(record_assignment(
         team_data_manager.groups, None, registered=None,
-        guild=client.get_guild(settings.GUILD_ID) if client else None,
         is_test=team_processor.is_test_account,
         source='roster_change', changed_team=team_name,
     ), keep=True)
 
 
 NO_ROSTER_WARNING_TARGET_TEXT = "로스터에서 빠진 선수 가운데 주의를 받을 선수가 없습니다."
+ROSTER_CLOSED_TEXT = "로스터를 바꾸지 않았습니다.\n로스터 변경을 다시 눌러주세요."
 ROSTER_NOT_CHANGED_TEXT = "로스터를 바꾸지 못했습니다.\n로스터 변경에서 직접 바꿔주세요."
 
 
@@ -536,7 +648,8 @@ def _log_edit_diff(
     original_team_data: TeamData,
     new_team_data: TeamData,
     new_team_mmr: float,
-) -> Tuple[Set[str], Set[str]]:
+) -> List[str]:
+    """반환: 결과 카드에 표시할 바뀐 내용"""
     old_by_key = {
         normalize_nickname_for_comparison(name): name
         for name in original_team_data.players + original_team_data.staff
@@ -548,8 +661,13 @@ def _log_edit_diff(
     added = {new_by_key[key] for key in new_by_key.keys() - old_by_key.keys()}
     removed = {old_by_key[key] for key in old_by_key.keys() - new_by_key.keys()}
 
+    switched = [
+        name for name in team_accounts.changed_names(new_team_data, [original_team_data])
+        if name not in added and new_team_data.account(name)
+    ]
+
     new_team_name = new_team_data.name
-    if (original_team_name != new_team_name) or added or removed:
+    if (original_team_name != new_team_name) or added or removed or switched:
         parts = []
         if original_team_name != new_team_name:
             parts.append(f"이전 팀명 {original_team_name}")
@@ -557,9 +675,12 @@ def _log_edit_diff(
             parts.append(f"-{', '.join(sorted(removed))} +{', '.join(sorted(added))}" if added else f"-{', '.join(sorted(removed))}")
         elif added:
             parts.append(f"+{', '.join(sorted(added))}")
+        if switched:
+            parts.append(f"계정 변경 {', '.join(switched)}")
         team_data_manager.log_action(
             "수정", interaction.user, new_team_name,
             players=new_team_data.players, staff=new_team_data.staff, change=' / '.join(parts),
+            ids=new_team_data.member_ids,
         )
 
     original_players_str = ', '.join(original_team_data.players) if original_team_data.players else '(없음)'
@@ -571,30 +692,6 @@ def _log_edit_diff(
         f"선수: [{original_players_str}], 수정 후 [{new_players_str}] | "
         f"스태프: [{original_staff_str}], 수정 후 [{new_staff_str}]"
     )
-    return added, removed
-
-
-async def _send_edit_result(
-    temp_message: discord.Message,
-    team_processor: "TeamProcessor",
-    original_team_name: str,
-    new_team_data: TeamData,
-    new_team_mmr: float,
-    added: Set[str],
-    removed: Set[str],
-    is_maintenance: bool,
-    *,
-    roster_warnings: Optional[List[str]] = None,
-    sanction_line: str = "",
-) -> None:
-    new_team_name = new_team_data.name
-    if is_maintenance:
-        await update_temp_message(
-            temp_message,
-            f"**{new_team_name}** 팀을 수정했습니다.\n\n{MAINTENANCE_SKIP_NOTICE}",
-            discord.Color.green()
-        )
-        return
 
     diff_parts = []
     if original_team_name != new_team_name:
@@ -603,15 +700,44 @@ async def _send_edit_result(
         diff_parts.append(f"제외: {', '.join(sorted(removed))}")
     if added:
         diff_parts.append(f"추가: {', '.join(sorted(added))}")
-    diff_summary = '\n'.join(diff_parts) if diff_parts else "바뀐 내용이 없습니다."
-    mmr_line = build_team_mmr_line(new_team_mmr, new_team_data.players, team_processor.is_test_account)
-    body = f"**{new_team_name}** 팀을 수정했습니다.\n\n{diff_summary}\n{mmr_line}"
+    if switched:
+        diff_parts.append(f"계정 변경: {', '.join(switched)}")
+    return diff_parts
+
+
+async def _send_edit_result(
+    temp_message: discord.Message,
+    team_processor: "TeamProcessor",
+    new_team_data: TeamData,
+    new_team_mmr: float,
+    diff: List[str],
+    is_maintenance: bool,
+    *,
+    viewer: discord.abc.User,
+    is_roster_change: bool,
+    group_letter: Optional[str],
+    roster_warnings: List[str],
+    sanction_line: str = "",
+    changeable: bool = True,
+) -> None:
+    if is_maintenance:
+        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n\n{MAINTENANCE_SKIP_NOTICE}"
+    else:
+        diff_summary = '\n'.join(diff) if diff else "바뀐 내용이 없습니다."
+        mmr_line = build_team_mmr_line(new_team_mmr, new_team_data.players, team_processor.is_test_account)
+        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n\n{diff_summary}\n{mmr_line}"
     if sanction_line:
         body += f"\n{sanction_line}"
     if roster_warnings:
         body += "\n\n확인이 필요한 닉네임이 있습니다.\n" + "\n".join(roster_warnings)
     color = discord.Color.orange() if roster_warnings else discord.Color.green()
-    await update_temp_message(temp_message, body, color)
+    if not changeable:
+        await update_temp_message(temp_message, body, color)
+        return
+    await _show_result(
+        temp_message, body, color, team=new_team_data, viewer=viewer,
+        is_roster_change=is_roster_change, group_letter=group_letter,
+    )
 
 
 async def _collect_roster_warnings(
@@ -623,7 +749,9 @@ async def _collect_roster_warnings(
     warnings: List[str] = []
     members = new_team_data.all_members
     try:
-        restricted = await team_data_manager.find_restricted_members(get_current_kst_time(), members)
+        restricted = await team_data_manager.find_restricted_members(
+            get_current_kst_time(), [(name, new_team_data.account(name)) for name in members],
+        )
         if restricted:
             warnings.append("참가 제한: " + ", ".join(f"**{m}** {until}까지" for m, until in restricted))
     except Exception as e:
@@ -634,8 +762,7 @@ async def _collect_roster_warnings(
         warnings.append("다른 팀과 중복: " + ", ".join(f"**{m}** {team}" for m, team in conflicts))
 
     real_members = [m for m in members if not team_processor.is_test_account(m)]
-    client = BotManager.get_instance().get_client()
-    guild = client.get_guild(settings.GUILD_ID) if client else None
+    guild = _guild()
     if guild and real_members:
         _, not_found = validate_members_in_guild(guild, real_members)
         if not_found:
@@ -686,25 +813,26 @@ async def _update_changed_team(
         team_data_manager.groups[ord(group_letter) - ord('A')] = group_teams
         team_data_manager.save_backup()
 
-        client = BotManager.get_instance().get_client()
-        guild = client.get_guild(settings.GUILD_ID) if client else None
+        guild = _guild()
         if not guild:
             logger.warning("[팀수정] 서버 정보를 찾을 수 없음")
             return
 
         team_processor = BotManager.get_instance().get_team_processor()
         if grant_roles:
-            before = {normalize_nickname_for_comparison(member) for member in previous.all_members}
-            joined = team_accounts.account_ids(updated_team_data, [
-                member for member in updated_team_data.all_members
-                if normalize_nickname_for_comparison(member) not in before
-            ], guild)
-            # 선수 교체로 빠진 선수는 조 역할을 유지, 팀이 통째로 바뀌면 이전 팀은 회수
-            staying = set().union(*(team_accounts.account_ids(team_data, guild=guild) for _, team_data, _ in group_teams))
-            left = team_accounts.account_ids(previous) if revoke_previous else set()
+            before = team_accounts.account_ids(previous)
+            joined = team_accounts.account_ids(updated_team_data) - before
+            # 선수 교체로 빠진 선수는 조 역할을 유지. 팀이 통째로 바뀌면 이전 팀, 계정을 바꾸면 이전 계정에서 회수
+            left = before if revoke_previous else {
+                user_id for name, user_id in previous.member_ids.items()
+                if updated_team_data.account(name) not in ("", user_id)
+            }
+            staying = set().union(*(team_accounts.account_ids(team_data) for _, team_data, _ in group_teams))
             if left:
-                # 다른 팀의 스태프로 승인된 사람은 로스터에 없어도 조에 남음
-                staying |= {str(user_id) for user_id in role_requests.approved_members(group_letter, except_team=original_team_name)}
+                # 대타나 스태프로 승인된 사람은 로스터에 없어도 조에 남음
+                staying |= {str(user_id) for user_id in role_requests.approved_members(
+                    group_letter, except_team=original_team_name if revoke_previous else "",
+                )}
             await team_processor.discord_service.change_group_role(guild, group_letter, joined, left, staying)
 
         await team_processor.discord_service.rename_group_voice_channel(
@@ -719,8 +847,7 @@ _announcement_locks: Dict[str, asyncio.Lock] = {}
 
 
 def _group_channel(group_letter: str) -> Optional[discord.TextChannel]:
-    client = BotManager.get_instance().get_client()
-    guild = client.get_guild(settings.GUILD_ID) if client else None
+    guild = _guild()
     if not guild:
         logger.warning("[팀수정] 서버 정보를 찾을 수 없음")
         return None
@@ -802,21 +929,20 @@ async def apply_roster_warnings(
         admin_name = interaction.user.display_name or interaction.user.name
         warning_manager = BotManager.get_instance().get_warning_manager()
 
-        client = BotManager.get_instance().get_client()
-        guild = client.get_guild(settings.GUILD_ID) if client else None
+        guild = _guild()
         team_accounts.fill(guild, [original_team])
+        undecided = {match.key for match in team_accounts.undecided(guild, original_team)}
 
         success_count = 0
         fail_names = []
         no_dm_names = []
 
         for player in original_players:
-            accounts = team_accounts.account_ids(original_team, [player])
-            if len(accounts) > 1:
+            if normalize_nickname_for_comparison(player) in undecided:
                 # 이름이 같은 다른 사람이 제재를 받지 않게 운영진이 대상을 고름
                 fail_names.append(player)
                 continue
-            target_id = next(iter(accounts), "")
+            target_id = original_team.account(player)
             discord_member = guild.get_member(int(target_id)) if guild and target_id else None
             target_name = discord_member.display_name if discord_member else player
 

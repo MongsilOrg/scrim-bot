@@ -173,8 +173,8 @@ class RegistrationAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(warning_manager.labs_ops, 'sanctions', return_value=rows), \
                 patch.object(team_data_manager, 'BotManager') as manager:
             manager.get_instance.return_value.get_warning_manager.return_value = warning_manager.WarningManager()
-            blocked = await tdm.find_restricted_members(_at(2026, 12, 31, 21, 59), ['가'])
-            free = await tdm.find_restricted_members(_at(2026, 12, 31, 22), ['가'])
+            blocked = await tdm.find_restricted_members(_at(2026, 12, 31, 21, 59), [('가', '')])
+            free = await tdm.find_restricted_members(_at(2026, 12, 31, 22), [('가', '')])
         self.assertEqual(blocked, [('가', '12월 31일 목요일')])
         self.assertEqual(free, [])
 

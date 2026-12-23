@@ -274,7 +274,6 @@ class ScrimOrchestrator:
         if not team_data_manager.teams:
             raise ValueError("팀 데이터가 없어 조편성을 실행할 수 없습니다.")
 
-        client = team_data_manager.client
         team_processor = BotManager.get_instance().get_team_processor()
 
         try:
@@ -299,10 +298,10 @@ class ScrimOrchestrator:
             'unmatched': [team_name for team_name, _, _ in unmatched_teams],
         }
         team_data_manager.save_backup()
+        team_data_manager.fill_accounts()
         # 공지와 역할 처리를 늦추지 않게 별도 태스크로 실행
         team_data_manager.spawn_task(record_assignment(
             groups, unmatched_teams, registered=len(team_data_manager.teams),
-            guild=client.get_guild(settings.GUILD_ID) if client else None,
             is_test=team_processor.is_test_account,
         ), keep=True)
 
