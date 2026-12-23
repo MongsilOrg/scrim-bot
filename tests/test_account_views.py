@@ -115,7 +115,7 @@ class AccountFlowTest(AccountCase):
         self.assertEqual(self.manager.teams['알파팀'].member_ids, {'가': '1', '나': '9', '다': '3'})
         self.assertEqual(user_team_cache.get('1')['accounts']['나'], ['9'])
         self.assertEqual(self.manager.log_action.call_args.kwargs['ids'], {'가': '1', '나': '9', '다': '3'})
-        self.assertIn('팀을 신청했습니다.', text_of(self.message.view))
+        self.assertIn('팀을 신청했습니다.\n선수: 가, 나, 다\n스태프: ', text_of(self.message.view))
         self.assertTrue(text_of(self.message.view).endswith('\n\n`나` <@9> `user9`'))
         self.assertIsNone(team_pipeline.recall_failed_input('1'))
 

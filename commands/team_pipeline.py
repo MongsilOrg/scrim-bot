@@ -374,11 +374,15 @@ async def process_team_registration(
             team_data_manager.mark_unverified(team_name)
             success_msg = (
                 f"**{team_name}** 팀을 신청했습니다.\n"
+                f"선수: {players_str}\n"
+                f"스태프: {staff_str}\n"
                 f"{MAINTENANCE_SKIP_NOTICE}"
             )
         else:
             success_msg = (
                 f"**{team_name}** 팀을 신청했습니다.\n"
+                f"선수: {players_str}\n"
+                f"스태프: {staff_str}\n"
                 f"{build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account)}"
             )
         await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
