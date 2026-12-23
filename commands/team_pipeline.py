@@ -298,7 +298,7 @@ async def _open_account_change(
             is_roster_change=is_roster_change,
         )
 
-    view = AccountSelectView(matches, label="저장", closed_text="계정을 바꾸지 않았습니다.", on_submit=on_submit)
+    view = AccountSelectView(matches, label="저장", closed_text="10분 안에 저장하지 않아 계정을 변경하지 않았습니다.", on_submit=on_submit)
     await view.show(interaction.edit_original_response)
 
 
@@ -348,7 +348,7 @@ async def process_team_registration(
 
         if await _ask_accounts(
             temp_message, team_data, label="신청",
-            closed_text="팀을 신청하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.",
+            closed_text="10분 안에 계정을 선택하지 않아 팀을 신청하지 못했습니다.\n신청 및 수정을 다시 눌러주세요.",
             retry=lambda new_interaction, message: process_team_registration(new_interaction, team_data, message),
         ):
             return
@@ -457,7 +457,7 @@ async def process_team_edit(
 
         if await _ask_accounts(
             temp_message, new_team_data, label="저장" if is_roster_change else "수정", keep_left=is_roster_change,
-            closed_text=ROSTER_CLOSED_TEXT if is_roster_change else "팀을 수정하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.",
+            closed_text=ROSTER_CLOSED_TEXT if is_roster_change else "10분 안에 계정을 선택하지 않아 팀을 수정하지 못했습니다.\n신청 및 수정을 다시 눌러주세요.",
             retry=lambda new_interaction, message: process_team_edit(
                 new_interaction, group_letter=group_letter, original_team_name=original_team_name,
                 original_team_data=original_team_data, new_team_data=new_team_data, temp_message=message,
@@ -573,7 +573,7 @@ def _record_roster_change(
 
 
 NO_ROSTER_WARNING_TARGET_TEXT = "로스터에서 빠진 선수 가운데 주의를 받을 선수가 없습니다."
-ROSTER_CLOSED_TEXT = "로스터를 바꾸지 않았습니다.\n로스터 변경을 다시 눌러주세요."
+ROSTER_CLOSED_TEXT = "10분 안에 계정을 선택하지 않아 로스터를 변경하지 못했습니다.\n로스터 변경을 다시 눌러주세요."
 ROSTER_NOT_CHANGED_TEXT = "로스터를 바꾸지 못했습니다.\n로스터 변경에서 직접 바꿔주세요."
 
 

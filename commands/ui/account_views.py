@@ -113,7 +113,7 @@ class AccountResultView(LayoutView):
         self._message = message
         self._on_change = on_change
         self.add_item(status_card(text, color))
-        self.change_button = Button(label="계정 바꾸기", style=ButtonStyle.secondary)
+        self.change_button = Button(label="계정 변경", style=ButtonStyle.secondary)
         self.change_button.callback = self.change_callback
         self._row = ActionRow(self.change_button)
         self.add_item(self._row)

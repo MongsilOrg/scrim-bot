@@ -157,7 +157,7 @@ class AccountFlowTest(AccountCase):
 
         self.assertEqual(self.manager.teams, {})
         self.assertEqual(
-            text_of(self.message.view), '## 시간 초과\n팀을 신청하지 않았습니다.\n신청 및 수정을 다시 눌러주세요.',
+            text_of(self.message.view), '## 시간 초과\n10분 안에 계정을 선택하지 않아 팀을 신청하지 못했습니다.\n신청 및 수정을 다시 눌러주세요.',
         )
         self.assertEqual(team_pipeline.recall_failed_input('1')['players'], ['가', '나', '다'])
 
@@ -168,7 +168,7 @@ class AccountFlowTest(AccountCase):
         await self.message.view.on_timeout()
 
         self.assertIs(self.manager.teams['알파팀'], before)
-        self.assertIn('팀을 수정하지 않았습니다.', text_of(self.message.view))
+        self.assertIn('10분 안에 계정을 선택하지 않아 팀을 수정하지 못했습니다.', text_of(self.message.view))
 
     async def test_own_name_is_not_shown_on_the_card(self):
         self.guild.members.append(person(8, '가'))
@@ -210,7 +210,7 @@ class AccountFlowTest(AccountCase):
         await self._submit()
         await self.message.view.on_timeout()
 
-        self.assertEqual(text_of(self.message.view), '## 시간 초과\n계정을 바꾸지 않았습니다.')
+        self.assertEqual(text_of(self.message.view), '## 시간 초과\n10분 안에 저장하지 않아 계정을 변경하지 않았습니다.')
         self.assertEqual(self.manager.teams['알파팀'].account('나'), '2')
 
     async def test_member_who_left_is_asked_again_when_several_accounts_remain(self):
