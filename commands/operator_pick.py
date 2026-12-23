@@ -73,18 +73,17 @@ def pick_view(guild: discord.Guild, schedule_mgr) -> LayoutView:
         lines.append(f"-# {PICK_CLOSE_HOUR}시 마감")
 
     view = LayoutView(timeout=None)
-    view.add_item(Container(TextDisplay(content='\n'.join(lines)), accent_colour=discord.Color.blue()))
     buttons = [PickButton(letter, taken=letter in choices) for letter in pick['groups']] + [PickButton(DECLINE)]
-    for i in range(0, len(buttons), 5):
-        view.add_item(ActionRow(*buttons[i:i + 5]))
+    rows = [ActionRow(*buttons[i:i + 5]) for i in range(0, len(buttons), 5)]
+    view.add_item(Container(TextDisplay(content='\n'.join(lines)), *rows, accent_colour=discord.Color.blue()))
     return view
 
 
-async def _notify(channel, schedule_mgr, text: str, title: str) -> None:
+async def _notify(channel, schedule_mgr, text: str) -> None:
     # 메시지를 고쳐도 멘션 알림은 가지 않아 새 메시지로 알림
     try:
         message = await channel.send(
-            view=info_view(text, title=title),
+            view=info_view(text),
             allowed_mentions=discord.AllowedMentions(users=True),
         )
     except DISCORD_ERRORS as e:
@@ -108,7 +107,6 @@ async def _handle(interaction: discord.Interaction, key: str) -> None:
 
     uid = str(member.id)
     notice = None
-    title = "명단 변경"
     if key == DECLINE:
         result = schedule_mgr.decline(uid)
         if result['status'] == 'not_target':
@@ -116,7 +114,6 @@ async def _handle(interaction: discord.Interaction, key: str) -> None:
             return
         if result['assigned']:
             notice = f"<@{result['promoted']}>\n{result['assigned']}조에 배정됐습니다."
-            title = "조 배정"
         elif result['promoted']:
             notice = f"<@{result['promoted']}>\n{PROMOTED_TEXT}"
         logger.info(f"[조 고르기] 오늘 불참 - {member.display_name}, 승격: {result['promoted']}")
@@ -154,7 +151,7 @@ async def _handle(interaction: discord.Interaction, key: str) -> None:
         except DISCORD_ERRORS as e:
             logger.error(f"[조 고르기] 메시지 수정 실패: {e}")
     if notice:
-        await _notify(interaction.channel, schedule_mgr, notice, title)
+        await _notify(interaction.channel, schedule_mgr, notice)
 
 
 async def _delete_messages(channel, pick: Optional[dict]) -> None:
@@ -290,7 +287,7 @@ async def close_pick(client: discord.Client) -> None:
     if assigned:
         lines = [f"<@{uid}> {letter}조" for uid, letter in assigned]
         lines.append(f"{PICK_CLOSE_HOUR}시까지 선택하지 않아 남은 조에 배정했습니다.")
-        await _notify(channel, schedule_mgr, '\n'.join(lines), "조 배정")
+        await _notify(channel, schedule_mgr, '\n'.join(lines))
     empty = [letter for letter in pick['groups'] if letter not in pick['choices']]
     if empty:
         # 조를 맡았거나 오늘 불참, 이번 주 불참으로 답한 사람은 부르지 않음
@@ -298,7 +295,7 @@ async def close_pick(client: discord.Client) -> None:
         skip |= {uid for uid, days in schedule_mgr.availability.items() if not days}
         free = [str(m.id) for m in schedule_members(guild) if str(m.id) not in skip]
         text = f"{'조, '.join(empty)}조를 맡을 운영진이 없습니다.\n위 메시지에서 조를 선택해주세요."
-        await _notify(channel, schedule_mgr, f"{_mentions(free)}\n{text}" if free else text, "빈 조")
+        await _notify(channel, schedule_mgr, f"{_mentions(free)}\n{text}" if free else text)
     logger.info(f"[조 고르기] 마감 - 자동 배정 {len(assigned)}명, 빈 조 {len(empty)}개")
 
 

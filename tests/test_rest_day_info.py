@@ -197,7 +197,7 @@ class TestPreseason(unittest.IsolatedAsyncioTestCase):
     def test_guide_text_names_preseason(self):
         from commands.ui.roster_views import build_rest_day_guide_view
         text = build_rest_day_guide_view("팀", "1", preseason=True).children[0].children[0].content
-        self.assertIn("프리시즌 스크림 자율 진행 안내", text)
+        self.assertIn("프리시즌 자율 진행", text)
         self.assertNotIn("주말", text)
 
 

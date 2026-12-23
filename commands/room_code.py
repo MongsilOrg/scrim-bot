@@ -122,14 +122,13 @@ class RoomCodeView(LayoutView):
             TextDisplay(content=f"날씨 {weather_value}\n시작 `{round_start_str}`"),
         ]
 
-        self.add_item(Container(*children, accent_colour=discord.Color.blue()))
-
         if weather_options and group_letter:
             buttons = [
                 WeatherButton(group_letter, round_number, cleaned_room_code, round_start_str, SUB_WEATHERS.index(name))
                 for name in weather_options
             ]
-            self.add_item(ActionRow(*buttons))
+            children.append(ActionRow(*buttons))
+        self.add_item(Container(*children, accent_colour=discord.Color.blue()))
 
 
 class WeatherButton(
@@ -343,7 +342,7 @@ async def _announce_round(interaction: discord.Interaction, group_letter: str, c
     elif len(available) == 0:
         weather_value = f"`{main_weather}`"
     else:
-        weather_value = f"`{main_weather}`, 서브 날씨는 아래 버튼으로 선택해주세요."
+        weather_value = f"`{main_weather}`, 서브 날씨를 선택해주세요."
         weather_options = available
 
     role_mention = get_group_role_mention(interaction.guild, group_letter)

@@ -200,7 +200,6 @@ class DiscordService:
             logger.error(f"[Discord] 기존 조별 공지 메시지 수정 실패: {e}", exc_info=True)
             await self._alert(
                 f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
-                "조별 공지",
             )
 
     async def _retry_discord(self, coro_factory, *, error_message: str, retries: int = 3, base_delay: float = 0.2) -> bool:
@@ -297,22 +296,22 @@ class DiscordService:
         )
         return failed
 
-    async def _alert(self, text: str, title: str) -> None:
+    async def _alert(self, text: str) -> None:
         try:
-            await alerts.send(self._processor.client, warning_view(text, title=title))
+            await alerts.send(self._processor.client, warning_view(text))
         except Exception as e:
             logger.error(f"[Discord] 운영진 알림 전송 실패: {e}", exc_info=True)
 
     async def _alert_failed_roles(self, failed: list) -> None:
         if not failed:
             return
-        lines = ["아래 선수의 조 역할을 바꾸지 못했습니다.", "디스코드에서 조 역할을 직접 바꿔 주시기 바랍니다."]
+        lines = ["아래 선수의 조 역할을 바꾸지 못했습니다.", "디스코드에서 조 역할을 직접 바꿔주세요."]
         for member, roles_to_remove, roles_to_add in failed[:MAX_FAILED_MEMBERS]:
             changes = [f"{role.name} 추가" for role in roles_to_add] + [f"{role.name} 제거" for role in roles_to_remove]
             lines.append(f"<@{member.id}> {', '.join(changes)}")
         if len(failed) > MAX_FAILED_MEMBERS:
             lines.append(f"외 {len(failed) - MAX_FAILED_MEMBERS}명")
-        await self._alert('\n'.join(lines), "조 역할")
+        await self._alert('\n'.join(lines))
 
     async def _alert_undecided(self, undecided: List[team_accounts.NameMatch]) -> None:
         if not undecided:
@@ -326,7 +325,7 @@ class DiscordService:
         if len(undecided) > MAX_FAILED_MEMBERS:
             lines.append(f"외 {len(undecided) - MAX_FAILED_MEMBERS}명")
         lines.append("로스터 변경에서 계정을 선택해주세요.")
-        await self._alert('\n'.join(lines), "팀원 계정 확인")
+        await self._alert('\n'.join(lines))
 
     async def handle_discord_roles(self, guild: discord.Guild, groups: List[List]) -> None:
         try:
@@ -363,7 +362,7 @@ class DiscordService:
 
         except Exception as e:
             logger.error(f"[Discord] 역할 처리 실패: {e}", exc_info=True)
-            await self._alert("조 역할을 바꾸지 못했습니다.\n참가자의 조 역할을 직접 확인해 주시기 바랍니다.", "조 역할")
+            await self._alert("조 역할을 바꾸지 못했습니다.\n참가자의 조 역할을 직접 확인해주세요.")
 
     async def change_group_role(
         self, guild: discord.Guild, group_letter: str, joined: Set[str],
@@ -395,7 +394,7 @@ class DiscordService:
 
         except Exception as e:
             logger.error(f"[Discord] 조 역할 변경 실패: {e}", exc_info=True)
-            await self._alert(f"로스터 변경 뒤 {group_letter}조 역할을 바꾸지 못했습니다.\n바뀐 선수의 조 역할을 직접 확인해 주시기 바랍니다.", "조 역할")
+            await self._alert(f"로스터 변경 뒤 {group_letter}조 역할을 바꾸지 못했습니다.\n바뀐 선수의 조 역할을 직접 확인해주세요.")
 
     @staticmethod
     def _sorted_group_voice_channels(guild: discord.Guild, group_letter: str) -> Optional[List[discord.VoiceChannel]]:

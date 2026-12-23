@@ -59,7 +59,6 @@ def make_confirm(on_confirm):
     from discord import Color
 
     return ConfirmView(
-        title="확인",
         body="본문",
         confirm_label="취소하기",
         accent_colour=Color.orange(),

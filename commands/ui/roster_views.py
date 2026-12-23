@@ -52,15 +52,15 @@ class GroupRosterView(LayoutView):
             children.append(MediaGallery(discord.MediaGalleryItem(media=f"attachment://{GROUP_IMAGE_FILENAME}")))
         if group_teams:
             children.append(TextDisplay(content=_team_name_line([name for name, _, _ in group_teams])))
-        self.add_item(Container(*children, accent_colour=Color.blue()))
 
         self.roster_change_button = Button(
             label="로스터 변경",
-            style=ButtonStyle.primary,
+            style=ButtonStyle.secondary,
             custom_id=f"roster_change_{group_letter}"
         )
         self.roster_change_button.callback = self.roster_change_callback
-        self.add_item(ActionRow(self.roster_change_button))
+        children.append(ActionRow(self.roster_change_button))
+        self.add_item(Container(*children, accent_colour=Color.blue()))
 
     async def roster_change_callback(self, interaction: discord.Interaction) -> None:
         try:
@@ -79,12 +79,11 @@ class GroupRosterView(LayoutView):
 
 def build_rest_day_guide_view(team_name: str, user_id: Optional[str] = None, *, preseason: bool = False) -> LayoutView:
     mention = f"<@{user_id}>\n" if user_id else ""
-    title, subject = ("프리시즌", "프리시즌") if preseason else ("공휴일, 주말", "공휴일과 주말")
+    title = "프리시즌" if preseason else "공휴일, 주말"
     notice = (
+        f"## {title} 자율 진행\n"
         f"{mention}"
-        f"**{title} 스크림 자율 진행 안내**\n"
-        f"{subject} 스크림은 레이팅컷 기준 조편성까지만 진행합니다.\n"
-        "아래 링크를 확인한 뒤 참여해주세요.\n\n"
+        "레이팅컷 기준 조편성까지만 진행합니다.\n"
         f"`{team_name}` 팀은 사설방을 만든 뒤 양식에 맞춰 경기 결과 CSV를 올려주세요.\n"
         f"{settings.CUSTOM_GAME_GUIDE_LINK}"
     )
@@ -105,17 +104,14 @@ class TeamSelectionView(TimeoutEditView):
         self.reserves = {team.name: team for team in reserves[:SELECT_OPTION_LIMIT]}
         self.reserve: Optional['TeamData'] = None
 
-        self.add_item(Container(
-            TextDisplay(content="## 팀 선택"),
-            accent_colour=Color.blue(),
-        ))
+        card = Container(TextDisplay(content="## 로스터 변경"), accent_colour=Color.blue())
 
         self.reserve_select = None
         if self.reserves and not self.is_empty:
             # 팀을 선택하면 바로 입력 창이 열려서 예비팀 메뉴를 위에 둠
             self.reserve_select = Select(placeholder="예비팀으로 교체", min_values=0, options=self._reserve_options())
             self.reserve_select.callback = self.reserve_select_callback
-            self.add_item(ActionRow(self.reserve_select))
+            card.add_item(ActionRow(self.reserve_select))
 
         if self.is_empty:
             options = [SelectOption(label="신청한 팀이 없습니다", value="_empty")]
@@ -124,25 +120,26 @@ class TeamSelectionView(TimeoutEditView):
                 SelectOption(
                     label=f"{i+1}. {team_name}, MMR {mmr:.2f}",
                     value=team_name,
-                    description=f"선수: {', '.join(team_data.players[:3]) or '정보 없음'}"
+                    description=', '.join(team_data.players[:3]) or None
                 )
                 for i, (team_name, team_data, mmr) in enumerate(parent_view.group_teams)
             ]
 
         self.team_select = Select(
-            placeholder="변경할 팀을 선택해주세요",
+            placeholder="변경할 팀",
             options=options,
             disabled=self.is_empty
         )
         self.team_select.callback = self.team_select_callback
-        self.add_item(ActionRow(self.team_select))
+        card.add_item(ActionRow(self.team_select))
+        self.add_item(card)
 
     def _reserve_options(self) -> List[SelectOption]:
         return [
             SelectOption(
                 label=f"{name}, MMR {team.mmr:.2f}",
                 value=name,
-                description=f"선수: {', '.join(team.players[:3]) or '정보 없음'}",
+                description=', '.join(team.players[:3]) or None,
                 default=team is self.reserve,
             )
             for name, team in self.reserves.items()

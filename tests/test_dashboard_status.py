@@ -64,16 +64,10 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_status_line_per_phase(self):
         expected = {
-            PHASE_OPEN: f"현재 5팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다.",
-            PHASE_CLOSED: (
-                f"{DEADLINE}시에 신청이 마감되었습니다.\n"
-                f"{settings.NEXT_SCRIM_OPEN_HOUR}시에 다음 스크림 신청이 열립니다."
-            ),
-            PHASE_ASSIGNED: f"조편성을 마쳤습니다.\n다음 스크림 신청은 {settings.NEXT_SCRIM_OPEN_HOUR}시에 열립니다.",
-            PHASE_CANCELLED: (
-                f"오늘 스크림은 팀 부족으로 취소되었습니다.\n"
-                f"다음 스크림 신청은 {settings.NEXT_SCRIM_OPEN_HOUR}시에 열립니다."
-            ),
+            PHASE_OPEN: f"5팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다.",
+            PHASE_CLOSED: "신청이 마감되었습니다.",
+            PHASE_ASSIGNED: "조편성을 마쳤습니다.",
+            PHASE_CANCELLED: "팀 부족으로 취소되었습니다.",
         }
         for phase, line in expected.items():
             with self.subTest(phase):
@@ -82,16 +76,24 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_cancel_warning_only_below_group_size(self):
         full = "\n".join(_collect_text_contents(self._view(PHASE_OPEN, team_count=settings.TEAMS_PER_GROUP)))
-        self.assertIn(f"현재 {settings.TEAMS_PER_GROUP}팀이 신청했습니다.", full)
+        self.assertIn(f"{settings.TEAMS_PER_GROUP}팀이 신청했습니다.", full)
         self.assertNotIn("미만이면", full)
 
     def test_schedule_uses_discord_timestamps(self):
         body = "\n".join(_collect_text_contents(self._view(PHASE_OPEN)))
         self.assertRegex(body, r"<t:\d+:t> 신청 마감, 조편성\n")
 
+    def test_schedule_hides_passed_steps(self):
+        for phase, shown in ((PHASE_CLOSED, True), (PHASE_ASSIGNED, True), (PHASE_CANCELLED, False)):
+            with self.subTest(phase):
+                body = "\n".join(_collect_text_contents(self._view(phase)))
+                self.assertNotIn("신청 마감", body)
+                self.assertEqual("스크림 시작" in body, shown)
+                self.assertIn("다음 스크림 신청 시작", body)
+
     def test_buttons_disabled_after_deadline(self):
         self.assertEqual(
-            [b.label for b in self._view(PHASE_OPEN).children[1].children],
+            [b.label for b in self._view(PHASE_OPEN).children[0].children[-1].children],
             ["신청 및 수정", "취소", "내 제재"],
         )
         for phase in (PHASE_OPEN, PHASE_CLOSED, PHASE_ASSIGNED, PHASE_CANCELLED):

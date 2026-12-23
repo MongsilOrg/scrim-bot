@@ -166,8 +166,10 @@ class DecisionButton(DynamicItem[Button], template=r"scrim:role:(?P<action>appro
 
 def panel_view() -> LayoutView:
     view = LayoutView(timeout=None)
-    view.add_item(Container(TextDisplay(content="## 권한 신청"), accent_colour=discord.Color.blue()))
-    view.add_item(ActionRow(RequestButton(SUB), RequestButton(STAFF)))
+    view.add_item(Container(
+        TextDisplay(content="## 권한 신청"), ActionRow(RequestButton(SUB), RequestButton(STAFF)),
+        accent_colour=discord.Color.blue(),
+    ))
     return view
 
 
@@ -207,11 +209,11 @@ def request_view(request: dict, *, operators: Optional[List[int]] = None) -> Lay
     if status == PENDING and operators:
         children.insert(0, TextDisplay(content=_mentions(operators)))
 
-    view = LayoutView(timeout=None)
-    view.add_item(Container(*children, accent_colour=STATUS_COLOR[status]))
     if status == PENDING:
         actions = [APPROVE, WAIVE, REJECT] if kind == SUB else [APPROVE, REJECT]
-        view.add_item(ActionRow(*(DecisionButton(action) for action in actions)))
+        children.append(ActionRow(*(DecisionButton(action) for action in actions)))
+    view = LayoutView(timeout=None)
+    view.add_item(Container(*children, accent_colour=STATUS_COLOR[status]))
     return view
 
 
@@ -570,7 +572,7 @@ async def _close(interaction: discord.Interaction, action: str, note: str) -> No
         if len(targets) < len(request['out']):
             notes.append(ALREADY_SANCTIONED_TEXT)
     if notes:
-        view = info_view('\n'.join(notes), title=f"{TITLES[request['kind']]} 승인")
+        view = info_view('\n'.join(notes))
         if interaction.response.is_done():
             await send_response(interaction, view)
         else:

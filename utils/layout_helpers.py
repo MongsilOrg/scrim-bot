@@ -34,8 +34,12 @@ def inline_code(text: str) -> str:
     return f"`` {text} ``" if '`' in text else f"`{text}`"
 
 
+def _heading(title: str, description: str) -> str:
+    return "\n".join(part for part in (f"## {title}" if title else "", description) if part)
+
+
 def _card(title: str, description: str, accent_color: discord.Color) -> Container:
-    return Container(TextDisplay(content=f"## {title}\n{description}"), accent_colour=accent_color)
+    return Container(TextDisplay(content=_heading(title, description)), accent_colour=accent_color)
 
 
 def _build_view(title: str, description: str, accent_color: discord.Color) -> LayoutView:
@@ -44,27 +48,27 @@ def _build_view(title: str, description: str, accent_color: discord.Color) -> La
     return view
 
 
-def error_view(description: str, title: str = "오류") -> LayoutView:
+def error_view(description: str, title: str = "") -> LayoutView:
     return _build_view(title, description, discord.Color.red())
 
 
-def success_view(description: str, title: str = "완료") -> LayoutView:
+def success_view(description: str, title: str = "") -> LayoutView:
     return _build_view(title, description, discord.Color.green())
 
 
-def warning_view(description: str, title: str = "확인") -> LayoutView:
+def warning_view(description: str, title: str = "") -> LayoutView:
     return _build_view(title, description, discord.Color.orange())
 
 
-def info_view(description: str, title: str = "스크림 안내") -> LayoutView:
+def info_view(description: str, title: str = "") -> LayoutView:
     return _build_view(title, description, discord.Color.blue())
 
 
 def processing_view(description: str = "잠시 기다려주세요.") -> LayoutView:
-    return _build_view("처리 중", description, discord.Color.blue())
+    return _build_view("", description, discord.Color.blue())
 
 
-def timeout_view(description: str = "제한 시간이 지났습니다.\n처음부터 다시 진행해주세요.", title: str = "닫힘") -> LayoutView:
+def timeout_view(description: str = "제한 시간이 지났습니다.\n처음부터 다시 진행해주세요.", title: str = "") -> LayoutView:
     return _build_view(title, description, discord.Color.greyple())
 
 
@@ -84,7 +88,7 @@ class TimeoutEditView(LayoutView):
 
 
 def permission_error_view(description: str = "운영진만 사용할 수 있습니다.") -> LayoutView:
-    return _build_view("권한 없음", description, discord.Color.red())
+    return _build_view("", description, discord.Color.red())
 
 
 def custom_view(
@@ -94,7 +98,7 @@ def custom_view(
     *,
     fields: list[tuple[str, str]] | None = None,
 ) -> LayoutView:
-    children: list = [TextDisplay(content=f"## {title}\n{description}")]
+    children: list = [TextDisplay(content=_heading(title, description))]
 
     if fields:
         for name, value in fields:
@@ -144,8 +148,7 @@ async def send_response(
 
 
 def status_card(message: str, color: discord.Color) -> Container:
-    titles = {discord.Color.green(): "완료", discord.Color.red(): "오류", discord.Color.orange(): "확인"}
-    return _card(titles.get(color, "스크림 안내"), message, color)
+    return _card("", message, color)
 
 
 async def update_temp_message(temp_message: discord.Message, message: str, color: discord.Color) -> None:
@@ -203,7 +206,7 @@ async def check_cooldown(interaction: discord.Interaction) -> bool:
     now = time.monotonic()
     last_click = _button_cooldowns.get(user_id, 0)
     if now - last_click < BUTTON_COOLDOWN_SECONDS:
-        await send_response(interaction, info_view("요청 처리 중입니다.\n잠시 기다려주세요.", title="대기"))
+        await send_response(interaction, info_view("잠시 후 다시 눌러주세요."))
         return True
     _button_cooldowns[user_id] = now
     if len(_button_cooldowns) > _COOLDOWN_CLEANUP_THRESHOLD:

@@ -50,7 +50,7 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
                 logger.error(f"[시작] 백업 복구 뒤 이어하기 실패: {e}", exc_info=True)
                 await alerts.send(client, warning_view(
                     "재시작 뒤 조편성을 이어서 처리하지 못했습니다.\n"
-                    "스크림 채널 관리 버튼에서 조편성 상태를 확인해주세요.", title="재시작 확인 필요",
+                    "스크림 채널 관리 버튼에서 조편성 상태를 확인해주세요.",
                 ))
         else:
             logger.error("[시작] 백업 복구 실패")
@@ -87,7 +87,7 @@ async def bootstrap_on_ready(client: "ScrimBot") -> None:
         names = "\n".join(f"`{name}`" for name in damaged_files)
         await alerts.send(client, warning_view(
             f"저장 파일을 읽지 못해 빈 상태로 시작했습니다.\n{names}\n"
-            "신청 팀과 일정을 확인하고 봇 관리자에게 알려주세요.", title="저장 파일 손상",
+            "신청 팀과 일정을 확인하고 봇 관리자에게 알려주세요.",
         ))
         damaged_files.clear()
 

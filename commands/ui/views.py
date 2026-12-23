@@ -18,7 +18,7 @@ from utils.layout_helpers import (
 from commands.team_pipeline import recall_failed_input, schedule_mmr_refresh
 from models import user_team_cache
 from models.team_data_manager import (
-    NEXT_OPEN_NOTICE, PHASE_ASSIGNED, PHASE_CANCELLED, PHASE_CLOSED, PHASE_OPEN,
+    PHASE_ASSIGNED, PHASE_CANCELLED, PHASE_CLOSED, PHASE_OPEN,
 )
 from models.warning_manager import MASTERS_NOT_DEDUCTED
 from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin, resolve_scrim_date
@@ -37,24 +37,23 @@ NO_OWN_TEAM_MSG = "신청한 팀이 없습니다."
 OPEN_INPUT_ERROR_MSG = "입력 창을 여는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 TEAM_ALREADY_GONE_MSG = "이미 취소된 팀입니다."
 MODAL_SERVER_ERROR_MSG = "Discord 서버 오류로 입력 창을 열지 못했습니다.\n잠시 후 다시 시도해주세요."
-MY_SANCTIONS_TITLE = "내 제재"
 NO_SANCTIONS_MSG = "받은 제재가 없습니다."
 SANCTION_LOOKUP_FAILED_MSG = "제재 기록을 불러오지 못했습니다.\n잠시 후 다시 시도해주세요."
 
 
+PHASE_COLOR = {PHASE_ASSIGNED: Color.blue(), PHASE_CANCELLED: Color.greyple(), PHASE_CLOSED: Color.greyple()}
+
+
 def dashboard_status_line(phase: str, team_count: int) -> str:
     if phase == PHASE_ASSIGNED:
-        return f"조편성을 마쳤습니다.\n{NEXT_OPEN_NOTICE}"
+        return "조편성을 마쳤습니다."
     if phase == PHASE_CANCELLED:
-        return f"오늘 스크림은 팀 부족으로 취소되었습니다.\n{NEXT_OPEN_NOTICE}"
+        return "팀 부족으로 취소되었습니다."
     if phase == PHASE_CLOSED:
-        return (
-            f"{settings.TEAM_REGISTRATION_DEADLINE_HOUR}시에 신청이 마감되었습니다.\n"
-            f"{settings.NEXT_SCRIM_OPEN_HOUR}시에 다음 스크림 신청이 열립니다."
-        )
+        return "신청이 마감되었습니다."
     if team_count >= settings.TEAMS_PER_GROUP:
-        return f"현재 {team_count}팀이 신청했습니다."
-    return f"현재 {team_count}팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
+        return f"{team_count}팀이 신청했습니다."
+    return f"{team_count}팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
 
 
 def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
@@ -64,7 +63,7 @@ def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
 
 def my_sanctions_view(summary: dict) -> LayoutView:
     if not summary.get('has_records'):
-        return info_view(NO_SANCTIONS_MSG, title=MY_SANCTIONS_TITLE)
+        return info_view(NO_SANCTIONS_MSG)
 
     counts = f"주의 {summary['cautions']}회, 누적 경고 {summary['warnings']}회"
     fields = []
@@ -81,7 +80,7 @@ def my_sanctions_view(summary: dict) -> LayoutView:
     if lines:
         fields.append(("최근 내역", "\n".join(lines)))
     color = Color.red() if restricted_until else Color.blue()
-    return custom_view(MY_SANCTIONS_TITLE, counts, color, fields=fields)
+    return custom_view(counts, "", color, fields=fields)
 
 
 def applicant_only_cancel_msg(applicant_id: Optional[str]) -> str:
@@ -113,10 +112,12 @@ class TeamInputView(LayoutView):
         deadline_line = f"<t:{deadline}:t> 신청 마감, 조편성\n"
         start_line = f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
         open_line = f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작"
-        if is_rest_day:
-            schedule = deadline_line + f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료\n" + start_line + open_line
-        else:
-            schedule = deadline_line + start_line + open_line
+        setup_line = f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료\n" if is_rest_day else ""
+        schedule = open_line
+        if phase != PHASE_CANCELLED:
+            schedule = setup_line + start_line + schedule
+        if phase == PHASE_OPEN:
+            schedule = deadline_line + schedule
 
         # 운영진만 쓰는 버튼이라 참가자 버튼 줄과 떼어 휴대폰에서도 3개가 한 줄에 남게 함
         self.manage_button = Button(label="관리", style=ButtonStyle.secondary, custom_id="scrim_dashboard_manage")
@@ -137,8 +138,6 @@ class TeamInputView(LayoutView):
         if announcement_lines:
             children.append(TextDisplay(content="\n".join(announcement_lines)))
 
-        self.add_item(Container(*children, accent_colour=Color.green()))
-
         # 고정 custom_id가 아니면 갱신마다 라우팅 키가 바뀌어 편집 직전 클릭이 실패
         registration_open = phase == PHASE_OPEN
         self.add_team_button = Button(
@@ -155,7 +154,8 @@ class TeamInputView(LayoutView):
             label="내 제재", style=ButtonStyle.secondary, custom_id="scrim_dashboard_my_sanctions",
         )
         self.my_sanctions_button.callback = self.my_sanctions_callback
-        self.add_item(ActionRow(self.add_team_button, self.cancel_team_button, self.my_sanctions_button))
+        children.append(ActionRow(self.add_team_button, self.cancel_team_button, self.my_sanctions_button))
+        self.add_item(Container(*children, accent_colour=PHASE_COLOR.get(phase, Color.green())))
 
     async def add_team_callback(self, interaction: discord.Interaction) -> None:
         if await check_cooldown(interaction):
@@ -221,26 +221,10 @@ class TeamInputView(LayoutView):
                 logger.info(f"[팀취소거부] {user_team} | 사유: 신청자 아님 | 요청자: {interaction.user}")
                 await send_error_message(interaction, applicant_only_cancel_msg(team_data.user_id))
                 return
-            team_mmr = team_data_manager.get_team_mmr(user_team) or 0.0
-
-            players = []
-            staff = []
-            if team_data:
-                players, staff = get_team_members(team_data)
-
-            members_str = ', '.join(players) if players else '없음'
-            staff_str = ', '.join(staff) if staff else '없음'
-            cancel_text = f"**{user_team}** 팀 신청을 취소하시겠습니까?"
-            fields = [("선수", members_str)]
-            if staff:
-                fields.append(("스태프", staff_str))
-            fields.append(("MMR", f"{team_mmr:.2f}"))
 
             confirm_view = ConfirmView(
-                title="팀 취소 확인",
-                body=cancel_text,
-                fields=fields,
-                confirm_label="신청 취소하기",
+                body=f"**{user_team}** 팀 신청을 취소하시겠습니까?",
+                confirm_label="신청 취소",
                 accent_colour=Color.orange(),
                 error_text="팀 취소 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.",
                 on_confirm=lambda i: self._process_team_cancellation(i, user_team),
@@ -353,7 +337,6 @@ class TeamInputView(LayoutView):
             # 조편성이 실패했거나 도중에 멈춘 날의 복구 수단
             if team_data_manager.assignment_needs_rerun():
                 view = ConfirmView(
-                    title="조편성 다시 실행",
                     body="오늘 조편성이 끝나지 않았습니다.\n남은 단계부터 다시 실행합니다.",
                     confirm_label="다시 실행",
                     accent_colour=Color.orange(),
@@ -429,9 +412,7 @@ class ConfirmView(TimeoutEditView):
     def __init__(
         self,
         *,
-        title: str,
-        body: str = "",
-        fields: list[tuple[str, str]] | None = None,
+        body: str,
         confirm_label: str,
         accent_colour: Color,
         error_text: str,
@@ -440,17 +421,10 @@ class ConfirmView(TimeoutEditView):
         super().__init__()
         self._on_confirm = on_confirm
         self._error_text = error_text
-        self._title = title
-
-        children: list = [TextDisplay(content=f"## {title}\n{body}" if body else f"## {title}")]
-        if fields:
-            for name, value in fields:
-                children.append(TextDisplay(content=f"**{name}**\n{value}"))
-        self.add_item(Container(*children, accent_colour=accent_colour))
 
         self.confirm_button = Button(label=confirm_label, style=ButtonStyle.danger)
         self.confirm_button.callback = self.confirm_callback
-        self.add_item(ActionRow(self.confirm_button))
+        self.add_item(Container(TextDisplay(content=body), ActionRow(self.confirm_button), accent_colour=accent_colour))
 
     async def confirm_callback(self, interaction: discord.Interaction) -> None:
         """on_confirm이 LayoutView를 돌려주면 확인 카드를 그 결과로 바꿈."""
@@ -461,7 +435,7 @@ class ConfirmView(TimeoutEditView):
             await interaction.response.edit_message(view=self)
             result = await self._on_confirm(interaction)
         except discord.NotFound:
-            logger.warning(f"[뷰] 확인 interaction 만료 - {self._title}")
+            logger.warning(f"[뷰] 확인 interaction 만료 - {self.confirm_button.label}")
             return
         except Exception as e:
             logger.error(f"[뷰] 확인 콜백 실패: {e}", exc_info=True)
@@ -470,10 +444,10 @@ class ConfirmView(TimeoutEditView):
             try:
                 await interaction.edit_original_response(view=result)
             except Exception as e:
-                logger.warning(f"[뷰] 확인 결과 표시 실패 - {self._title}: {e}")
+                logger.warning(f"[뷰] 확인 결과 표시 실패 - {self.confirm_button.label}: {e}")
 
     async def on_timeout(self) -> None:
-        logger.info(f"[뷰] 확인 시간 만료 - {self._title}")
+        logger.info(f"[뷰] 확인 시간 만료 - {self.confirm_button.label}")
         await super().on_timeout()
 
 
@@ -485,11 +459,7 @@ class ForceCancelSelectView(TimeoutEditView):
         super().__init__()
         self.parent_view = parent_view
 
-        self.add_item(Container(
-            TextDisplay(content="## 팀 강제 취소"),
-            accent_colour=Color.orange(),
-        ))
-
+        card = Container(TextDisplay(content="## 팀 강제 취소"), accent_colour=Color.orange())
         sorted_names = sorted(teams.keys())
         for start in range(0, len(sorted_names), _SELECT_OPTION_LIMIT):
             chunk = sorted_names[start:start + _SELECT_OPTION_LIMIT]
@@ -501,9 +471,10 @@ class ForceCancelSelectView(TimeoutEditView):
                 )
                 for name in chunk
             ]
-            select = Select(placeholder="취소할 팀을 선택해주세요", options=options)
+            select = Select(placeholder="팀 선택", options=options)
             select.callback = self.team_select_callback
-            self.add_item(ActionRow(select))
+            card.add_item(ActionRow(select))
+        self.add_item(card)
 
     async def team_select_callback(self, interaction: discord.Interaction) -> None:
         try:
@@ -522,9 +493,8 @@ class ForceCancelSelectView(TimeoutEditView):
                 return await parent_view._execute_force_cancel(inter, team_name)
 
             confirm_view = ConfirmView(
-                title="강제 취소 확인",
                 body=f"**{selected}** 팀을 강제 취소하시겠습니까?",
-                confirm_label="강제 취소하기",
+                confirm_label="강제 취소",
                 accent_colour=Color.red(),
                 error_text="강제 취소 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.",
                 on_confirm=_confirm_force_cancel,

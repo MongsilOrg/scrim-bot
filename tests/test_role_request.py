@@ -226,7 +226,7 @@ class OpenTest(StoreCase):
 
         await role_request._open(interaction, role_request.SUB)
 
-        self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.NOT_ASSIGNED_TEXT}")
+        self.assertEqual(_sent_text(interaction), f"{role_request.NOT_ASSIGNED_TEXT}")
         interaction.response.send_modal.assert_not_awaited()
 
     async def test_only_members_of_an_assigned_team_can_request(self):
@@ -235,7 +235,7 @@ class OpenTest(StoreCase):
 
         await role_request._open(interaction, role_request.STAFF)
 
-        self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.NOT_IN_TEAM_TEXT}")
+        self.assertEqual(_sent_text(interaction), f"{role_request.NOT_IN_TEAM_TEXT}")
 
     async def test_sub_modal_lists_the_roster_of_the_applicants_team(self):
         self._manager()
@@ -326,7 +326,7 @@ class SubmitTest(StoreCase):
                         submit.assert_not_awaited()
                         self.assertEqual(
                             _sent_text(interaction),
-                            f"## 오류\n대타가 {subs}명이면 출전하지 않는 선수는 {need}명입니다.\n다시 신청해주세요.",
+                            f"대타가 {subs}명이면 출전하지 않는 선수는 {need}명입니다.\n다시 신청해주세요.",
                         )
 
     async def test_select_does_not_allow_fewer_absent_players_than_one_sub_needs(self):
@@ -358,7 +358,7 @@ class SubmitTest(StoreCase):
             await modal.on_submit(interaction)
 
         submit.assert_not_awaited()
-        self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.ROSTER_CHANGED_TEXT}")
+        self.assertEqual(_sent_text(interaction), f"{role_request.ROSTER_CHANGED_TEXT}")
 
     async def test_team_moved_to_another_group_sends_the_request_back(self):
         staff = role_request.StaffModal("B", "Team ER")
@@ -372,7 +372,7 @@ class SubmitTest(StoreCase):
                 await modal.on_submit(interaction)
 
             submit.assert_not_awaited()
-            self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.ROSTER_CHANGED_TEXT}")
+            self.assertEqual(_sent_text(interaction), f"{role_request.ROSTER_CHANGED_TEXT}")
 
     async def test_applicant_must_still_be_in_the_team_on_submit(self):
         for team, started, text in (
@@ -391,7 +391,7 @@ class SubmitTest(StoreCase):
                         await modal.on_submit(interaction)
 
                     submit.assert_not_awaited()
-                    self.assertEqual(_sent_text(interaction), f"## 오류\n{text}")
+                    self.assertEqual(_sent_text(interaction), f"{text}")
 
     async def test_request_is_sent_back_when_the_told_sanction_no_longer_holds(self):
         modal = self._modal(["가", "나", "다"], [_member(20)], ["나"])
@@ -403,7 +403,7 @@ class SubmitTest(StoreCase):
 
         submit.assert_not_awaited()
         self.assertEqual(
-            _sent_text(interaction), "## 오류\n선택한 선수가 받는 제재가 경고로 바뀌었습니다.\n다시 신청해주세요.",
+            _sent_text(interaction), "선택한 선수가 받는 제재가 경고로 바뀌었습니다.\n다시 신청해주세요.",
         )
 
     async def test_wrong_number_of_absent_players_is_rejected(self):
@@ -415,7 +415,7 @@ class SubmitTest(StoreCase):
 
         submit.assert_not_awaited()
         self.assertEqual(
-            _sent_text(interaction), "## 오류\n대타가 1명이면 출전하지 않는 선수는 2명입니다.\n다시 신청해주세요.",
+            _sent_text(interaction), "대타가 1명이면 출전하지 않는 선수는 2명입니다.\n다시 신청해주세요.",
         )
 
     async def test_saved_account_decides_who_is_a_roster_player(self):
@@ -441,7 +441,7 @@ class SubmitTest(StoreCase):
                 await modal.on_submit(interaction)
 
             submit.assert_not_awaited()
-            self.assertEqual(_sent_text(interaction), f"## 오류\n{text}")
+            self.assertEqual(_sent_text(interaction), f"{text}")
 
     async def test_same_person_cannot_be_requested_twice_unless_rejected(self):
         role_requests.add(1, _request())
@@ -452,7 +452,7 @@ class SubmitTest(StoreCase):
         interaction.channel.send.assert_not_awaited()
         self.assertEqual(
             _text(interaction.followup.send.await_args.kwargs['view']),
-            "## 오류\n이미 신청한 사람은 다시 선택할 수 없습니다.",
+            "이미 신청한 사람은 다시 선택할 수 없습니다.",
         )
 
         role_requests.close(1, REJECTED, sanction=None)
@@ -461,7 +461,7 @@ class SubmitTest(StoreCase):
         self.assertEqual(role_requests.get(2)['status'], PENDING)
 
     async def test_staff_request_counts_roster_staff_and_earlier_requests(self):
-        head = "## 오류\n팀 스태프는 로스터에 등록한 스태프를 포함해 3명까지입니다."
+        head = "팀 스태프는 로스터에 등록한 스태프를 포함해 3명까지입니다."
         self.team.staff = ["코치"]
         role_requests.add(1, _request(role_request.STAFF, members=[30]))
         for picked, text in (
@@ -552,7 +552,7 @@ class SubmitTest(StoreCase):
         submit.assert_not_awaited()
         self.assertEqual(
             _sent_text(interaction),
-            "## 오류\n경고로 참가가 제한된 사람은 선택할 수 없습니다.\n**user20**: 11월 28일까지",
+            "경고로 참가가 제한된 사람은 선택할 수 없습니다.\n**user20**: 11월 28일까지",
         )
 
     async def test_card_shows_the_other_team_of_a_sub_until_it_is_decided(self):
@@ -659,9 +659,9 @@ class DecisionTest(StoreCase):
         self.assertIn("## 대타 승인", _text(card))
         self.assertEqual(_labels(card), [])
         self.assertEqual(
-            _text(first.followup.send.await_args.kwargs['view']), "## 대타 승인\n2명에게 주의를 부여했습니다.",
+            _text(first.followup.send.await_args.kwargs['view']), "2명에게 주의를 부여했습니다.",
         )
-        self.assertEqual(_sent_text(second), f"## 오류\n{role_request.CLOSED_TEXT}")
+        self.assertEqual(_sent_text(second), f"{role_request.CLOSED_TEXT}")
 
     async def test_player_sanctioned_by_a_roster_change_is_not_sanctioned_again(self):
         role_requests.mark_roster_sanctioned(["나"])
@@ -673,7 +673,7 @@ class DecisionTest(StoreCase):
         self.warnings.assert_awaited_once_with(first, self.team, ['가'], "대타", kind='주의')
         self.assertEqual(
             _text(first.followup.send.await_args.kwargs['view']),
-            f"## 대타 승인\n2명에게 주의를 부여했습니다.\n{role_request.ALREADY_SANCTIONED_TEXT}",
+            f"2명에게 주의를 부여했습니다.\n{role_request.ALREADY_SANCTIONED_TEXT}",
         )
 
         self.now = EARLY.replace(day=26)
@@ -686,7 +686,7 @@ class DecisionTest(StoreCase):
 
         await role_request._decide(interaction, role_request.APPROVE)
 
-        self.assertEqual(_sent_text(interaction), f"## 오류\n{role_request.CLOSED_TEXT}")
+        self.assertEqual(_sent_text(interaction), f"{role_request.CLOSED_TEXT}")
         self.sub.add_roles.assert_not_awaited()
 
     async def test_role_and_sanction_are_given_even_if_the_connection_drops(self):
@@ -715,7 +715,7 @@ class DecisionTest(StoreCase):
         self.warnings.assert_awaited_once()
         client, note = self.alert.await_args.args
         self.assertIs(client, interaction.client)
-        self.assertEqual(_text(note), "## 대타 승인\n2명에게 주의를 부여했습니다.")
+        self.assertEqual(_text(note), "2명에게 주의를 부여했습니다.")
         interaction.followup.send.assert_not_awaited()
 
     async def test_late_request_gives_warning_with_its_reason(self):
@@ -811,7 +811,7 @@ class DecisionTest(StoreCase):
 
         self.assertEqual(
             _text(interaction.followup.send.await_args.kwargs['view']),
-            "## 대타 승인\n로스터를 바꾸지 못했습니다.\n로스터 변경에서 직접 바꿔주세요.\n2명에게 주의를 부여했습니다.",
+            "로스터를 바꾸지 못했습니다.\n로스터 변경에서 직접 바꿔주세요.\n2명에게 주의를 부여했습니다.",
         )
 
     async def test_sub_who_left_the_server_is_not_approved(self):
@@ -820,7 +820,7 @@ class DecisionTest(StoreCase):
 
         await role_request._decide(interaction, role_request.APPROVE)
 
-        self.assertEqual(_sent_text(interaction), "## 오류\n대타가 서버에 없어 승인할 수 없습니다.\n거절해주세요.")
+        self.assertEqual(_sent_text(interaction), "대타가 서버에 없어 승인할 수 없습니다.\n거절해주세요.")
         self.assertEqual(role_requests.get(500)['status'], PENDING)
         self.substitute.assert_not_awaited()
         self.warnings.assert_not_awaited()
@@ -842,7 +842,7 @@ class DecisionTest(StoreCase):
 
                 self.assertEqual(
                     _sent_text(interaction),
-                    "## 오류\n대타의 별명이 다른 선수와 같아 승인할 수 없습니다.\n대타의 별명을 확인해주세요.",
+                    "대타의 별명이 다른 선수와 같아 승인할 수 없습니다.\n대타의 별명을 확인해주세요.",
                 )
                 self.assertEqual(role_requests.get(500)['status'], PENDING)
         self.substitute.assert_not_awaited()
@@ -878,7 +878,7 @@ class DecisionTest(StoreCase):
 
         self.assertEqual(
             _text(second.followup.send.await_args.kwargs['view']),
-            "## 오류\n로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요.",
+            "로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요.",
         )
         self.assertEqual(role_requests.get(501)['status'], PENDING)
         self.assertEqual(self.warnings.await_count, 1)
@@ -908,7 +908,7 @@ class DecisionTest(StoreCase):
     async def test_request_is_not_approved_after_the_group_or_roster_changed(self):
         role_requests.add(500, _request())
         role_requests.add(501, _request(role_request.STAFF, members=[21]))
-        stale = "## 오류\n로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요."
+        stale = "로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요."
 
         # 출전하지 않는 선수가 빠짐, 선수가 늘어 출전하지 않는 선수 수가 맞지 않음
         for players in (["가", "다", "라", "마"], ["가", "나", "다"]):
@@ -953,13 +953,13 @@ class DecisionTest(StoreCase):
         stranger = self._click(admin=False)
         await role_request.DecisionButton(role_request.REJECT).callback(stranger)
         stranger.response.send_modal.assert_not_awaited()
-        self.assertIn("권한 없음", _sent_text(stranger))
+        self.assertIn("운영진만 사용할 수 있습니다.", _sent_text(stranger))
 
         role_requests.close(500, APPROVED, sanction=None)
         late = self._click()
         await role_request.DecisionButton(role_request.REJECT).callback(late)
         late.response.send_modal.assert_not_awaited()
-        self.assertEqual(_sent_text(late), f"## 오류\n{role_request.CLOSED_TEXT}")
+        self.assertEqual(_sent_text(late), f"{role_request.CLOSED_TEXT}")
 
     async def test_reason_modal_decides_with_the_written_reason(self):
         role_requests.add(500, _request(role_request.STAFF))
@@ -969,7 +969,7 @@ class DecisionTest(StoreCase):
         modal.note._value = "   "
         blank = self._click()
         await modal.on_submit(blank)
-        self.assertEqual(_sent_text(blank), "## 오류\n사유를 입력해주세요.")
+        self.assertEqual(_sent_text(blank), "사유를 입력해주세요.")
         self.assertEqual(role_requests.get(500)['status'], PENDING)
 
         modal.note._value = " 다른 팀  선수 "
@@ -987,7 +987,7 @@ class DecisionTest(StoreCase):
         self.sub.add_roles.assert_awaited_once()
         self.assertEqual(
             _text(interaction.followup.send.await_args.kwargs['view']),
-            "## 스태프 권한 승인\n조 역할을 부여하지 못했습니다.\n직접 부여해주세요: <@21>",
+            "조 역할을 부여하지 못했습니다.\n직접 부여해주세요: <@21>",
         )
 
 

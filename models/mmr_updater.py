@@ -337,14 +337,14 @@ class MmrUpdater:
     async def _notify_verification_failure(self, team_name: str, team_data, invalid_members: list, dm_sent: bool) -> None:
         applicant = f"<@{team_data.user_id}>" if team_data.user_id else "없음"
         content = (
-            f"팀: **{team_name}**\n"
-            f"확인 안 된 닉네임: {', '.join(invalid_members)}\n"
+            f"**{team_name}** 팀의 닉네임을 게임에서 찾지 못했습니다.\n"
+            f"닉네임: {', '.join(invalid_members)}\n"
             f"신청자: {applicant}, DM {'발송함' if dm_sent else '발송 못 함'}"
         )
         if not dm_sent:
             content += "\n신청자에게 직접 알려주세요."
         try:
-            await alerts.send(self._manager.client, warning_view(content, title="점검 해제 뒤 닉네임 확인 실패"))
+            await alerts.send(self._manager.client, warning_view(content))
         except Exception as e:
             logger.warning(f"[점검해제] 알림 실패 - {team_name}: {e}")
 
@@ -365,7 +365,6 @@ class MmrUpdater:
                 except Exception:
                     return False
 
-            players_str = ', '.join(team_data.players)
             view = LayoutView()
 
             if not invalid_members:
@@ -374,20 +373,14 @@ class MmrUpdater:
                     else "MMR은 다음 갱신 때 반영됩니다."
                 )
                 content = (
-                    f"## 닉네임 확인 완료\n"
-                    f"**{team_name}** 팀의 닉네임을 확인했습니다.\n\n"
-                    f"선수: {players_str}\n"
+                    f"**{team_name}** 팀의 닉네임을 모두 확인했습니다.\n"
                     f"{mmr_line}"
                 )
                 accent = discord.Color.green()
             else:
                 content = (
-                    f"## 닉네임 확인 실패\n"
-                    f"**{team_name}** 팀의 닉네임 중 게임에서 찾을 수 없는 닉네임이 있습니다.\n\n"
-                    f"확인 안 된 닉네임: **{', '.join(invalid_members)}**\n\n"
-                    f"게임 안에서 닉네임을 확인하고 "
-                    f"<#{settings.SCRIM_CHANNEL_ID}> 채널의 **신청 및 수정** 버튼으로 "
-                    f"{settings.TEAM_REGISTRATION_DEADLINE_HOUR}시 전에 수정해주세요."
+                    f"**{team_name}** 팀에 게임에서 찾을 수 없는 닉네임이 있습니다: **{', '.join(invalid_members)}**\n"
+                    f"{settings.TEAM_REGISTRATION_DEADLINE_HOUR}시 전에 <#{settings.SCRIM_CHANNEL_ID}>에서 수정해주세요."
                 )
                 accent = discord.Color.red()
 

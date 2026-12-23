@@ -152,7 +152,7 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         text = '\n'.join(
             item.content for item in sent['view'].walk_children() if isinstance(item, discord.ui.TextDisplay)
         )
-        self.assertEqual(text, "## 팀 변경\n<@&77>\n오늘 `취소팀` 팀 대타로 `` 예비`팀 `` 팀이 진행합니다.")
+        self.assertEqual(text, "<@&77>\n오늘 `취소팀` 팀 대타로 `` 예비`팀 `` 팀이 진행합니다.")
         self.assertTrue(sent['allowed_mentions'].roles)
         self.assertFalse(sent['allowed_mentions'].everyone)
 

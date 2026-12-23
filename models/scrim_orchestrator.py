@@ -198,8 +198,7 @@ class ScrimOrchestrator:
                 f"<@{team.user_id}>" for team in team_data_manager.teams.values() if team.user_id
             )
             description = (
-                f"신청한 팀이 {team_count}팀으로 {settings.TEAMS_PER_GROUP}팀 미만이라 "
-                f"오늘 스크림은 진행하지 않습니다.\n"
+                f"신청한 팀이 {team_count}팀으로 {settings.TEAMS_PER_GROUP}팀 미만입니다.\n"
                 f"다음 스크림 신청은 {settings.NEXT_SCRIM_OPEN_HOUR}시에 열립니다."
             )
             if mentions:
@@ -213,7 +212,7 @@ class ScrimOrchestrator:
             logger.error(f"[조편성] 취소 공지 전송 실패: {e}", exc_info=True)
             await self._alert(
                 "팀 부족으로 스크림을 취소했지만 취소 공지를 보내지 못했습니다.\n"
-                "스크림 채널에 직접 알려주세요.", title="스크림 취소 공지",
+                "스크림 채널에 직접 알려주세요.",
             )
 
     def _rollback_assignment(self) -> None:
@@ -237,7 +236,7 @@ class ScrimOrchestrator:
                 f"{reason}\n"
                 "원인을 확인한 뒤 스크림 채널 관리 버튼에서 조편성을 다시 실행해주세요."
             )
-            await alerts.send(client, warning_view(text, title="조편성 확인 필요"))
+            await alerts.send(client, warning_view(text))
         except Exception as e:
             logger.error(f"[조편성] 운영진 알림 전송 실패: {e}", exc_info=True)
 
@@ -247,7 +246,7 @@ class ScrimOrchestrator:
         try:
             channel = client.get_channel(settings.SCRIM_CHANNEL_ID)
             if channel:
-                await channel.send(view=warning_view(DELAY_NOTICE, title="조편성 지연"))
+                await channel.send(view=warning_view(DELAY_NOTICE))
         except Exception as e:
             logger.error(f"[조편성] 지연 안내 전송 실패: {e}", exc_info=True)
 
@@ -481,9 +480,9 @@ class ScrimOrchestrator:
         logger.info(f"[Labs] 대회 {result['code']} 연결 - 조: {', '.join(letters)}, Labs 계정 없는 운영진 {len(missing)}명")
         return True
 
-    async def _alert(self, text: str, *, title: str = "Labs 연결 확인 필요") -> None:
+    async def _alert(self, text: str) -> None:
         client = self._manager.client
-        await alerts.send(client, warning_view(text, title=title))
+        await alerts.send(client, warning_view(text))
 
     async def _send_group_notices(self, guild, service, groups) -> List[str]:
         """조별 공지는 채널을 비운 뒤 보내 다시 보내도 중복이 남지 않음. 반환은 못 보낸 조."""

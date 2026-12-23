@@ -147,8 +147,8 @@ class VerifyUnverifiedTeamsTest(unittest.IsolatedAsyncioTestCase):
         await self._run()
         self.assertEqual(self.mgr.unverified_teams, set())
         text = self._dm_text()
-        self.assertIn('**신청 및 수정** 버튼으로', text)
-        self.assertIn(f'{mmr_updater.settings.TEAM_REGISTRATION_DEADLINE_HOUR}시 전에 수정해주세요.', text)
+        self.assertIn('게임에서 찾을 수 없는 닉네임이 있습니다: **나**', text)
+        self.assertIn(f'{mmr_updater.settings.TEAM_REGISTRATION_DEADLINE_HOUR}시 전에', text)
         self.mgr.client.get_channel.assert_called_with(mmr_updater.settings.ALERT_CHANNEL_ID)
         log_text = self.alert_channel.send.await_args.kwargs['view'].children[0].children[0].content
         self.assertIn('나', log_text)

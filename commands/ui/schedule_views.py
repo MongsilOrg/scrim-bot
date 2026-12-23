@@ -58,7 +58,7 @@ class AvailabilityModal(Modal):
             day_str = ', '.join(WEEKDAYS[d] for d in sorted(selected_days))
             await send_response(
                 interaction,
-                success_view(f"{day_str} 참가로 등록했습니다.", title="참가 등록"),
+                success_view(f"{day_str} 참가로 등록했습니다."),
             )
             await _refresh_schedule_status(interaction)
         except Exception as e:
@@ -89,7 +89,7 @@ class AbsenceReasonModal(Modal):
             )
             await send_response(
                 interaction,
-                success_view(f"이번 주 전체 불참으로 등록했습니다.\n사유: {reason}", title="불참 등록"),
+                success_view("이번 주 전체 불참으로 등록했습니다."),
             )
             await _refresh_schedule_status(interaction)
         except Exception as e:
@@ -116,8 +116,6 @@ class ScheduleView(LayoutView):
 
     def __init__(self, status_text: str):
         super().__init__(timeout=None)
-        self.add_item(Container(TextDisplay(content=status_text), accent_colour=Color.blue()))
-
         self.register_button = Button(label="참가", style=ButtonStyle.primary, custom_id="scrim_schedule_register")
         self.register_button.callback = self.register_callback
 
@@ -127,7 +125,11 @@ class ScheduleView(LayoutView):
         # 진행 기록은 조 확정 때 자동으로 쌓이고 고치는 곳은 Labs 운영 화면 하나
         record_button = Button(label="진행 기록", style=ButtonStyle.link, url=f"{settings.LABS_URL}/er/scrim/schedule")
 
-        self.add_item(ActionRow(self.register_button, self.absence_button, record_button))
+        self.add_item(Container(
+            TextDisplay(content=status_text),
+            ActionRow(self.register_button, self.absence_button, record_button),
+            accent_colour=Color.blue(),
+        ))
 
     async def register_callback(self, interaction: discord.Interaction) -> None:
         schedule_mgr = await _ensure_schedule_ready(interaction)
@@ -138,7 +140,7 @@ class ScheduleView(LayoutView):
         if not days:
             await send_response(
                 interaction,
-                info_view("이번 주는 모든 요일이 자율 진행일입니다.\n참가를 등록하지 않아도 됩니다.", title="참가 등록"),
+                info_view("이번 주는 모든 요일이 자율 진행일입니다.\n참가를 등록하지 않아도 됩니다."),
             )
             return
         user_id = str(interaction.user.id)
@@ -164,7 +166,7 @@ def schedule_members(guild: discord.Guild) -> list[discord.Member]:
 
 
 def reminder_view(user_ids: List[str]) -> LayoutView:
-    return info_view(f"{' '.join(f'<@{uid}>' for uid in user_ids)}\n{RESPOND_TEXT}", title="일정 미응답")
+    return info_view(f"{' '.join(f'<@{uid}>' for uid in user_ids)}\n{RESPOND_TEXT}")
 
 
 async def delete_old_reminders(channel, schedule_mgr) -> None:
@@ -265,5 +267,5 @@ async def _refresh_schedule_status(interaction: discord.Interaction) -> None:
     except Exception as e:
         logger.error(f"[일정] 등록 뒤 현황 갱신 실패: {e}", exc_info=True)
         await send_response(interaction, warning_view(
-            "등록은 저장했지만 현황에 표시하지 못했습니다.\n다음 등록 때 함께 표시됩니다.", title="현황 갱신",
+            "등록은 저장했지만 현황에 표시하지 못했습니다.\n다음 등록 때 함께 표시됩니다.",
         ))

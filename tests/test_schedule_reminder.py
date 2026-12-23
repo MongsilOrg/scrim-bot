@@ -44,7 +44,7 @@ class ScheduleReminderTest(unittest.IsolatedAsyncioTestCase):
         sent, send = await self._run()
         self.assertEqual(sent, 2)
         text = send.await_args.kwargs['view'].children[0].children[0].content
-        self.assertEqual(text, "## 일정 미응답\n<@2> <@3>\n위 메시지에서 참가나 불참을 선택해주세요.")
+        self.assertEqual(text, "<@2> <@3>\n위 메시지에서 참가나 불참을 선택해주세요.")
         self.assertEqual(len(send.await_args.kwargs['view'].children[0].children), 1)
         self.assertEqual(self.mgr.reminder_message_ids, [7, 8])
         self.assertEqual(self.mgr.reminder_shown, ["2", "3"])
@@ -103,7 +103,7 @@ class AnsweredReminderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mgr.reminder_message_ids, [7])
         self.deleted.assert_not_awaited()
         text = self.edited.await_args.kwargs["view"].children[0].children[0].content
-        self.assertEqual(text, "## 일정 미응답\n<@2> <@3>\n위 메시지에서 참가나 불참을 선택해주세요.")
+        self.assertEqual(text, "<@2> <@3>\n위 메시지에서 참가나 불참을 선택해주세요.")
 
         # 남은 사람이 그대로면 다시 편집하지 않음
         await self._refresh({"1"})

@@ -24,7 +24,6 @@ REASON_TYPE = {
 
 CAUTION_COLOR = discord.Color.from_str('#FEE75C')
 
-MASTERS_NOTE = ("마스터즈 진행일", MASTERS_NOT_DEDUCTED)
 NO_RECORD = "기록 없음"
 
 
@@ -54,6 +53,7 @@ def _restricted_until(auto_warning: dict) -> str:
 def _restriction_summary(auto_warning: dict) -> str:
     return (
         f"**{_restricted_until(auto_warning)}**까지 스크림에 참가할 수 없습니다.\n"
+        f"{MASTERS_NOT_DEDUCTED}\n"
         f"누적 경고 {_count_summary(auto_warning)}"
     )
 
@@ -71,11 +71,10 @@ async def send_sanction_dm(
             fields = [
                 ("누적 주의 내역", _caution_history(converted_cautions, detailed=True)),
                 ("참가 제한", _restriction_summary(auto_warning)),
-                MASTERS_NOTE,
             ]
             dm_view = custom_view(
-                "경고 알림",
-                f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되어 **경고**가 부여되었습니다.",
+                "스크림 경고",
+                f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되어 경고가 부여되었습니다.",
                 discord.Color.red(),
                 fields=fields,
             )
@@ -84,16 +83,15 @@ async def send_sanction_dm(
             fields = [
                 ("사유", reason),
                 ("참가 제한", _restriction_summary(auto_warning)),
-                MASTERS_NOTE,
             ]
-            dm_view = custom_view("경고 알림", "**경고**가 부여되었습니다.", discord.Color.red(), fields=fields)
+            dm_view = custom_view("스크림 경고", "", discord.Color.red(), fields=fields)
 
         else:
             fields = [
                 ("사유", reason),
-                ("경고 전환 기준", f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되면 경고로 전환되고 스크림 참가가 제한됩니다."),
+                ("경고 전환", f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되면 경고로 전환되고 스크림 참가가 제한됩니다."),
             ]
-            dm_view = custom_view("주의 알림", "**주의**가 부여되었습니다.", CAUTION_COLOR, fields=fields)
+            dm_view = custom_view("스크림 주의", "", CAUTION_COLOR, fields=fields)
 
         await target_user.send(view=dm_view)
         return True
@@ -126,18 +124,18 @@ def _follow_up_fields(target_user: discord.Member, dm_sent: bool, restricted: bo
         if team_name:
             fields.append((
                 "신청 팀",
-                f"현재 **{team_name}** 팀에 등록되어 있습니다.\n필요하면 관리 버튼에서 강제 취소해주세요.",
+                f"현재 **{team_name}** 팀에 등록되어 있습니다.\n신청을 취소하려면 관리 버튼에서 강제 취소해주세요.",
             ))
     return fields
 
 
-MISSING_DETAIL_TEXT = "기타를 선택했다면 상세 사유를 입력해주세요."
+MISSING_DETAIL_TEXT = "상세 사유를 입력해주세요."
 
 
 def _missing_detail_view(target_user: discord.Member, reason_choice: str) -> TimeoutEditView:
     view = TimeoutEditView()
     view.add_item(Container(
-        TextDisplay(content=f"## 상세 사유 없음\n{MISSING_DETAIL_TEXT}"),
+        TextDisplay(content=MISSING_DETAIL_TEXT),
         accent_colour=discord.Color.red(),
     ))
     retry_button = Button(label="다시 입력", style=ButtonStyle.primary)
@@ -177,8 +175,6 @@ class WarningReasonModal(Modal):
             style=discord.TextStyle.paragraph,
         )
         self.add_item(Label(text="상세 사유", component=self.detail_input))
-
-        self.add_item(TextDisplay(content="제재를 부여하면 대상자에게 DM으로 알립니다."))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         try:
@@ -233,8 +229,8 @@ class WarningReasonModal(Modal):
                         *follow_up,
                     ]
                     view_result = custom_view(
-                        "경고 자동 부여 완료",
-                        f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되어 경고가 자동 부여되었습니다.",
+                        "경고 부여",
+                        f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되어 경고로 전환되었습니다.",
                         discord.Color.red(),
                         fields=fields,
                     )
@@ -247,19 +243,18 @@ class WarningReasonModal(Modal):
                         ("사유", reason),
                         *follow_up,
                     ]
-                    view_result = custom_view("경고 부여 완료", "", discord.Color.red(), fields=fields)
+                    view_result = custom_view("경고 부여", "", discord.Color.red(), fields=fields)
 
                 else:
                     fields = [
                         ("대상", target_line),
                         ("사유", reason),
-                        ("경고 전환 기준", f"주의가 {WarningManager.CAUTION_TO_WARNING_COUNT}회 누적되면 경고로 자동 전환됩니다."),
                         *follow_up,
                     ]
-                    view_result = custom_view("주의 부여 완료", "", CAUTION_COLOR, fields=fields)
+                    view_result = custom_view("주의 부여", "", CAUTION_COLOR, fields=fields)
             else:
                 logger.error(f"[모달] {warning_type} 추가 실패 - 대상: {target_nickname}, 메시지: {message}")
-                view_result = error_view(message, title="처리 실패")
+                view_result = error_view(message)
 
             await interaction.followup.send(view=view_result, ephemeral=True)
 

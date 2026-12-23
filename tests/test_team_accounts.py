@@ -100,7 +100,7 @@ class FindTeamTest(AccountCase):
         for _ in range(2):
             self.assertEqual(self.manager.find_user_team('4', member=late), '알파팀')
         self.assertEqual(self.alerts, [
-            '## 팀원 계정 확인\n팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
+            '팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
         ])
 
     async def test_backup_without_accounts_is_filled_after_restore(self):
@@ -264,7 +264,7 @@ class RestrictionTest(AccountCase):
 
         self.assertTrue((await self._check(team))[0])
         self.assertEqual(len(self.alerts), 1)
-        self.assertIn('참가 제한 확인', self.alerts[0])
+        self.assertIn('참가가 제한된 선수와 이름이 같은', self.alerts[0])
         self.assertIn('`알파팀` `나` <@9> 12월 31일', self.alerts[0])
 
     async def test_saved_account_is_refused_even_under_another_name(self):
@@ -429,7 +429,7 @@ class GroupRoleTest(AccountCase):
 
         self.assertEqual({member.id for member, _, _ in service._apply_role_updates.await_args.args[0]}, {1, 3})
         self.assertEqual(self.alerts, [
-            '## 팀원 계정 확인\n계정이 정해지지 않아 조 역할을 주지 않았습니다.\n`알파팀` `나` <@2> <@9>\n'
+            '계정이 정해지지 않아 조 역할을 주지 않았습니다.\n`알파팀` `나` <@2> <@9>\n'
             '로스터 변경에서 계정을 선택해주세요.'
         ])
 

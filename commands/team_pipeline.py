@@ -38,9 +38,8 @@ if TYPE_CHECKING:
 logger = get_logger('team_pipeline')
 
 MAINTENANCE_SKIP_NOTICE = (
-    "게임 서버 점검 중이라 게임 닉네임 확인을 건너뛰었습니다.\n"
-    "점검이 끝나면 자동으로 확인하고 결과를 DM으로 보냅니다.\n"
-    "닉네임에 오타가 없는지 한 번 더 확인해주세요."
+    "게임 서버 점검 중이라 닉네임을 확인하지 못했습니다.\n"
+    "점검이 끝나면 확인한 결과를 DM으로 보냅니다."
 )
 
 
@@ -329,10 +328,8 @@ async def process_team_registration(
         if not has_test_account:
             submitter_name = interaction.user.display_name
             if not validate_discord_user_in_team(team_data, interaction.user):
-                error_msg = (f"본인이 속한 팀만 신청할 수 있습니다.\n\n"
-                             f"**지금 서버 별명**: {submitter_name}\n"
-                             f"**입력한 닉네임**: {', '.join(all_members) if all_members else '없음'}\n\n"
-                             f"본인 서버 별명을 선수나 스태프 칸에 입력해주세요.")
+                error_msg = (f"본인이 속한 팀만 신청할 수 있습니다.\n"
+                             f"선수나 스태프 칸에 본인 서버 별명을 입력해주세요: {submitter_name}")
                 notice = build_test_account_notice(split_test_nicknames(all_members)[1])
                 if notice:
                     error_msg = f"{error_msg}\n\n{notice}"
@@ -376,16 +373,12 @@ async def process_team_registration(
         if is_maintenance:
             team_data_manager.mark_unverified(team_name)
             success_msg = (
-                f"**{team_name}** 팀을 신청했습니다.\n\n"
-                f"선수: {players_str}\n"
-                f"스태프: {staff_str}\n\n"
+                f"**{team_name}** 팀을 신청했습니다.\n"
                 f"{MAINTENANCE_SKIP_NOTICE}"
             )
         else:
             success_msg = (
-                f"**{team_name}** 팀을 신청했습니다.\n\n"
-                f"선수: {players_str}\n"
-                f"스태프: {staff_str}\n"
+                f"**{team_name}** 팀을 신청했습니다.\n"
                 f"{build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account)}"
             )
         await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
@@ -725,11 +718,11 @@ async def _send_edit_result(
     changeable: bool = True,
 ) -> None:
     if is_maintenance:
-        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n\n{MAINTENANCE_SKIP_NOTICE}"
+        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n{MAINTENANCE_SKIP_NOTICE}"
     else:
-        diff_summary = '\n'.join(diff) if diff else "바뀐 내용이 없습니다."
         mmr_line = build_team_mmr_line(new_team_mmr, new_team_data.players, team_processor.is_test_account)
-        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n\n{diff_summary}\n{mmr_line}"
+        head = f"**{new_team_data.name}** 팀을 수정했습니다." if diff else "바뀐 내용이 없습니다."
+        body = "\n".join([head, *diff, mmr_line])
     if sanction_line:
         body += f"\n{sanction_line}"
     if roster_warnings:
@@ -885,7 +878,7 @@ async def _announce_team_swap(group_letter: str, old_name: str, new_name: str) -
             f"오늘 {inline_code(old_name)} 팀 대타로 {inline_code(new_name)} 팀이 진행합니다.",
         )
         await channel.send(
-            view=info_view('\n'.join(line for line in lines if line), title="팀 변경"),
+            view=info_view('\n'.join(line for line in lines if line)),
             allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=True),
         )
     except Exception as e:
@@ -915,7 +908,6 @@ async def update_group_announcement(group_letter: str) -> None:
         logger.error(f"[팀수정] 조별 공지 업데이트 실패: {e}", exc_info=True)
         await alerts.send(BotManager.get_instance().get_client(), warning_view(
             f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
-            title="조별 공지",
         ))
 
 

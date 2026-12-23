@@ -184,7 +184,7 @@ class TeamDataManager:
         for start in range(0, len(lines), 40):
             self.spawn_task(alerts.send(self.client, warning_view("\n".join([
                 "팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.", *lines[start:start + 40], "같은 사람인지 확인해주세요.",
-            ]), title="팀원 계정 확인")), keep=True)
+            ]))), keep=True)
 
     def _grant_group_roles(self, filled: List[Tuple[TeamData, str]]) -> None:
         for index, group in enumerate(self.groups or []):
@@ -216,7 +216,7 @@ class TeamDataManager:
             if lines:
                 self.spawn_task(alerts.send(self.client, warning_view("\n".join([
                     "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", *lines, "같은 사람인지 확인해주세요.",
-                ]), title="참가 제한 확인")), keep=True)
+                ]))), keep=True)
         except Exception as e:
             logger.error(f"[팀데이터] 참가 제한 알림 실패: {e}", exc_info=True)
 

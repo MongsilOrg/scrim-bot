@@ -47,7 +47,7 @@ class AccountSelectView(LayoutView):
         self.chosen: Dict[str, List[str]] = {match.key: [match.account] if match.account else [] for match in matches}
 
         card = Container(
-            TextDisplay("## 팀원 계정 선택\n같은 이름을 쓰는 계정이 여럿입니다."), accent_colour=Color.blue(),
+            TextDisplay("같은 이름을 쓰는 계정이 여럿입니다."), accent_colour=Color.blue(),
         )
         self.selects: List[Select] = []
         for match in matches:
@@ -66,11 +66,11 @@ class AccountSelectView(LayoutView):
             select.callback = self._select_callback(match.key, select)
             self.selects.append(select)
             card.add_item(ActionRow(select))
-        self.add_item(card)
 
         self.submit_button = Button(label=label, style=ButtonStyle.primary, disabled=not all(self.chosen.values()))
         self.submit_button.callback = self.submit_callback
-        self.add_item(ActionRow(self.submit_button))
+        card.add_item(ActionRow(self.submit_button))
+        self.add_item(card)
 
     async def show(self, edit: Callable[..., Awaitable]) -> None:
         """edit은 지금 메시지를 이 화면으로 바꾸는 함수"""
@@ -100,7 +100,7 @@ class AccountSelectView(LayoutView):
 
     async def on_timeout(self) -> None:
         try:
-            await self._edit(view=timeout_view(self._closed_text, title="시간 초과"))
+            await self._edit(view=timeout_view(self._closed_text))
         except DISCORD_ERRORS as e:
             logger.warning(f"[계정선택] 시간 초과 안내 실패: {e}")
 
