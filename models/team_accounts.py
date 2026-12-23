@@ -15,7 +15,7 @@ from .team_data import TeamData
 
 @dataclass
 class NameMatch:
-    """명단의 이름과 그 이름에 맞는 계정들. account가 비어 있으면 아직 정하지 못한 이름"""
+    """명단의 이름과 그 이름에 맞는 계정들. account가 비어 있으면 정하지 못했거나 정한 계정이 서버를 나간 이름"""
     team: str
     name: str
     members: List[discord.Member]
@@ -96,15 +96,17 @@ def _choose(team: TeamData, key: str, candidates: List[discord.Member]) -> str:
     return ''
 
 
-def fill(guild: Optional[discord.Guild], teams: Iterable[TeamData]) -> List[Tuple[TeamData, str]]:
-    """계정이 없거나 저장한 계정이 서버를 나간 이름을 채움. 반환: 이번에 정한 팀과 이름"""
+def fill(
+    guild: Optional[discord.Guild], teams: Iterable[TeamData], *, replace_left: bool = True,
+) -> List[Tuple[TeamData, str]]:
+    """계정이 없는 이름을 채우고, replace_left면 저장한 계정이 서버를 나간 이름도 다시 정함. 반환: 이번에 정한 팀과 이름"""
     if guild is None:
         return []
     waiting = []
     for team in teams:
         for key, name in _keys(team).items():
             saved = team.account(name)
-            if not saved or guild.get_member(int(saved)) is None:
+            if not saved or (replace_left and guild.get_member(int(saved)) is None):
                 waiting.append((team, key, name))
     if not waiting:
         return []
@@ -142,7 +144,7 @@ def find_matches(guild: Optional[discord.Guild], team: TeamData, names: Optional
         saved = team.account(name)
         members = [member for member in _candidates(team, key, holders[key]) if str(member.id) != saved]
         current = guild.get_member(int(saved)) if saved else None
-        found.append(NameMatch(team.name, name, [current, *members] if current else members, saved))
+        found.append(NameMatch(team.name, name, [current, *members] if current else members, saved if current else ''))
     return found
 
 

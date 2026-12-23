@@ -158,14 +158,25 @@ class TeamDataManager:
     def _guild(self) -> Optional[discord.Guild]:
         return self.client.get_guild(settings.GUILD_ID) if self.client else None
 
-    def fill_accounts(self) -> None:
+    def fill_accounts(self, *, assigning: bool = False) -> None:
         """계정이 비어 있는 이름을 채움. 계정을 저장하기 전에 만든 백업과, 신청 때 서버에 없던 이름이 해당"""
         grouped = [team for group in self.groups or [] for _, team, _ in group]
-        filled = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped])
+        # 조편성 뒤 나간 선수의 계정을 바꾸면 그 선수의 제재가 이름이 같은 다른 사람에게 부여됨
+        assigned = self.is_team_assignment_started and not assigning
+        filled = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped], replace_left=not assigned)
         if filled:
             self.save_backup()
             for team, name in filled:
                 self._report_restricted(team, [name])
+        if filled and assigned:
+            self._grant_group_roles(filled)
+
+    def _grant_group_roles(self, filled: List[Tuple[TeamData, str]]) -> None:
+        for index, group in enumerate(self.groups or []):
+            joined = {team.account(name) for team, name in filled if any(team is grouped for _, grouped, _ in group)}
+            if joined:
+                service = BotManager.get_instance().get_team_processor().discord_service
+                self.spawn_task(service.change_group_role(self._guild(), chr(65 + index), joined))
 
     def _report_restricted(self, team: TeamData, names: List[str]) -> None:
         """정한 계정이 아니어도 이름이 같은 계정의 참가가 제한되어 있으면 막지 않고 운영진에게 확인을 요청"""

@@ -298,7 +298,7 @@ class ScrimOrchestrator:
             'unmatched': [team_name for team_name, _, _ in unmatched_teams],
         }
         team_data_manager.save_backup()
-        team_data_manager.fill_accounts()
+        team_data_manager.fill_accounts(assigning=True)
         # 공지와 역할 처리를 늦추지 않게 별도 태스크로 실행
         team_data_manager.spawn_task(record_assignment(
             groups, unmatched_teams, registered=len(team_data_manager.teams),

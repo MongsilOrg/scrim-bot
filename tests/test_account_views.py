@@ -24,7 +24,16 @@ class FakeMessage:
 
     def click(self, user):
         interaction = mock.Mock(user=user)
-        interaction.response.edit_message = self.edit
+        responded = []
+
+        async def respond(**kwargs):
+            if responded:
+                raise discord.InteractionResponded(interaction)
+            responded.append(True)
+            if kwargs:
+                await self.edit(**kwargs)
+
+        interaction.response.edit_message = interaction.response.defer = respond
         interaction.edit_original_response = self.edit
         interaction.original_response = mock.AsyncMock(return_value=self)
         return interaction
@@ -195,6 +204,26 @@ class AccountFlowTest(AccountCase):
         self.assertEqual((team.account('나'), team.staff), ('9', ['코치']))
         self.assertIn('계정 변경: 나', text_of(self.message.view))
         self.assertEqual(self.manager.log_action.call_args.kwargs['change'], '계정 변경 나')
+
+    async def test_timeout_of_the_change_keeps_the_account(self):
+        await self._registered_with_a_hidden_namesake()
+        await self._submit()
+        await self.message.view.on_timeout()
+
+        self.assertEqual(text_of(self.message.view), '## 시간 초과\n계정을 바꾸지 않았습니다.')
+        self.assertEqual(self.manager.teams['알파팀'].account('나'), '2')
+
+    async def test_member_who_left_is_asked_again_when_several_accounts_remain(self):
+        await self._registered_with_a_hidden_namesake()
+        self.guild.members.remove(self.mate)
+        self.guild.members += [person(7, '나'), person(8, '나')]
+
+        await self._edit(('가', '나', '다'))
+        self.assertIsInstance(self.message.view, AccountSelectView)
+        await self._choose(8)
+        await self._submit()
+
+        self.assertEqual(self.manager.teams['알파팀'].account('나'), '8')
 
     async def test_timeout_of_the_card_removes_the_button_only(self):
         await self._registered_with_a_hidden_namesake()

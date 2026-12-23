@@ -185,6 +185,30 @@ class SameNameTest(AccountCase):
         self.manager.fill_accounts()
         self.assertEqual(team.accounts['나'], ['9'])
 
+    async def test_account_decided_after_the_assignment_gets_the_group_role(self):
+        twin = person(9, '나')
+        self.guild.members.append(twin)
+        team = await self._apply()
+        self.manager.groups = [[('베타팀', TeamData(name='베타팀'), 0.0)], [('알파팀', team, 0.0)]]
+        self.manager.is_team_assignment_started = True
+        change = manager_module.BotManager.get_instance().get_team_processor.return_value.discord_service.change_group_role
+        change.side_effect = lambda *_: self._nothing()
+        twin.nick = twin.display_name = '새이름'
+
+        self.manager.fill_accounts()
+
+        change.assert_called_once_with(self.guild, 'B', {'2'})
+
+    async def test_member_who_left_after_the_assignment_keeps_the_account(self):
+        team = await self._apply()
+        self.manager.is_team_assignment_started = True
+        self.guild.members.remove(self.mate)
+        self.guild.members.append(person(9, '나'))
+
+        self.manager.fill_accounts()
+
+        self.assertEqual(team.accounts['나'], ['2'])
+
     async def test_global_name_of_the_applicant_does_not_take_the_name_of_a_player(self):
         self.applicant.global_name = '나'
 
@@ -426,6 +450,16 @@ class SanctionTargetTest(AccountCase):
 
         self.assertIn('2', add.await_args.args + tuple(add.await_args.kwargs.values()))
         self.assertNotIn('9', add.await_args.args + tuple(add.await_args.kwargs.values()))
+
+    async def test_player_who_left_the_server_is_sanctioned_with_the_saved_account(self):
+        team = await self._apply()
+        self.guild.members.remove(self.mate)
+        for namesakes in ([person(9, '나')], [person(9, '나'), person(8, '나')]):
+            self.guild.members[2:] = namesakes
+
+            _, add = await self._sanction(team, ['나'])
+
+            self.assertEqual(add.await_args.kwargs['target_id'], '2')
 
     async def test_name_with_several_accounts_is_left_to_the_operator(self):
         self.guild.members.append(person(9, '나'))

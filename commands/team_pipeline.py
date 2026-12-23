@@ -271,10 +271,12 @@ def _changeable(team: TeamData, viewer: discord.abc.User) -> List[team_accounts.
 async def _open_account_change(
     interaction: discord.Interaction, team_name: str, *, is_roster_change: bool, group_letter: Optional[str],
 ) -> None:
+    # 응답은 한 번만 할 수 있어 시간 초과 안내까지 같은 메시지를 고치려면 먼저 응답
+    await interaction.response.defer()
     team = BotManager.get_instance().get_team_data_manager().get_team_data(team_name)
     matches = _changeable(team, interaction.user) if team else []
     if not matches:
-        await interaction.response.edit_message(view=error_view(NO_ACCOUNT_TO_CHANGE_TEXT))
+        await interaction.edit_original_response(view=error_view(NO_ACCOUNT_TO_CHANGE_TEXT))
         return
 
     async def on_submit(interaction: discord.Interaction, chosen: Dict[str, List[str]], message: discord.Message) -> None:
@@ -297,7 +299,7 @@ async def _open_account_change(
         )
 
     view = AccountSelectView(matches, label="저장", closed_text="계정을 바꾸지 않았습니다.", on_submit=on_submit)
-    await view.show(interaction.response.edit_message)
+    await view.show(interaction.edit_original_response)
 
 
 NO_ACCOUNT_TO_CHANGE_TEXT = "바꿀 수 있는 계정이 없습니다."
@@ -930,7 +932,7 @@ async def apply_roster_warnings(
         warning_manager = BotManager.get_instance().get_warning_manager()
 
         guild = _guild()
-        team_accounts.fill(guild, [original_team])
+        team_accounts.fill(guild, [original_team], replace_left=False)
         undecided = {match.key for match in team_accounts.undecided(guild, original_team)}
 
         success_count = 0
@@ -938,7 +940,7 @@ async def apply_roster_warnings(
         no_dm_names = []
 
         for player in original_players:
-            if normalize_nickname_for_comparison(player) in undecided:
+            if not original_team.account(player) and normalize_nickname_for_comparison(player) in undecided:
                 # 이름이 같은 다른 사람이 제재를 받지 않게 운영진이 대상을 고름
                 fail_names.append(player)
                 continue
