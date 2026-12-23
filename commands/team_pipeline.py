@@ -602,6 +602,7 @@ async def substitute_players(
         if not replaced:
             return ROSTER_NOT_CHANGED_TEXT
 
+        team_data_manager.report_restricted(new_team, names)
         _log_edit_diff(interaction, team_data_manager, team_name, original, new_team, new_mmr)
         # 대타의 역할은 승인이 멤버 ID로 직접 부여함
         await _update_changed_team(group_letter, team_data_manager, team_name, team_name, new_mmr, grant_roles=False)

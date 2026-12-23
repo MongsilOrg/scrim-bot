@@ -62,6 +62,7 @@ class SubstituteTest(unittest.IsolatedAsyncioTestCase):
         self.recorded.assert_called_once()
         self.announced.assert_awaited_once_with("A")
         self.assertEqual(self.manager.log_action.call_args.kwargs['change'], "-나, 라 +대타닉")
+        self.manager.report_restricted.assert_called_once_with(saved, ["대타닉"])
 
     async def test_roster_changes_with_the_old_mmr_when_the_lookup_fails(self):
         self.fetch.return_value = 0.0

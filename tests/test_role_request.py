@@ -825,6 +825,24 @@ class DecisionTest(StoreCase):
         self.substitute.assert_not_awaited()
         self.warnings.assert_not_awaited()
 
+    async def test_sub_who_took_the_name_of_another_player_is_not_approved(self):
+        other = _member(21, "다른대타")
+        self.guild.get_member = {20: self.sub, 21: other}.get
+        for name, members, out in (("다", [20], ["가", "나"]), ("다른대타", [20, 21], ["가", "나", "다"])):
+            with self.subTest(name=name):
+                role_requests.add(500, _request(members=members, out=out))
+                self.sub.display_name = name
+                interaction = self._click()
+
+                await role_request._decide(interaction, role_request.APPROVE)
+
+                self.assertEqual(
+                    _sent_text(interaction),
+                    "## 오류\n대타의 별명이 다른 선수와 같아 승인할 수 없습니다.\n대타의 별명을 확인해주세요.",
+                )
+                self.assertEqual(role_requests.get(500)['status'], PENDING)
+        self.substitute.assert_not_awaited()
+
     async def test_next_approval_of_the_team_is_checked_against_the_changed_roster(self):
         role_requests.add(500, _request())
         role_requests.add(501, _request(members=[21], out=["나", "다"]))

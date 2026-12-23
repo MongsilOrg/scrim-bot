@@ -4,7 +4,7 @@
 import asyncio
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import discord
 from discord import ButtonStyle, SelectOption
@@ -92,6 +92,12 @@ def _assigned(manager, name: Optional[str]) -> Optional[Tuple[str, str, TeamData
 def find_team(manager, member: discord.Member) -> Optional[Tuple[str, str, TeamData]]:
     """반환: 조, 팀 이름, 팀. 조에 편성된 팀에 없으면 None."""
     return _assigned(manager, manager.find_user_team(str(member.id), member=member))
+
+
+def _in_roster(team: TeamData, users: Iterable[discord.abc.User]) -> bool:
+    keys = {normalize_nickname_for_comparison(player) for player in team.players}
+    ids = {team.account(player) for player in team.players}
+    return any(str(user.id) in ids or normalize_nickname_for_comparison(user.display_name) in keys for user in users)
 
 
 def _applicant_team(interaction: discord.Interaction) -> Tuple[Optional[Tuple[str, str, TeamData]], str]:
@@ -241,13 +247,7 @@ class SubModal(Modal):
         if blocked:
             await send_response(interaction, error_view(blocked))
             return
-        team = found[2]
-        roster_keys = {normalize_nickname_for_comparison(player) for player in team.players}
-        roster_ids = {team.account(player) for player in team.players}
-        if any(
-            str(user.id) in roster_ids or normalize_nickname_for_comparison(user.display_name) in roster_keys
-            for user in subs
-        ):
+        if _in_roster(found[2], subs):
             await send_response(interaction, error_view("이 팀의 로스터 선수는 대타로 선택할 수 없습니다."))
             return
         need = len(self.players) - SLOTS + len(subs)
@@ -478,8 +478,15 @@ def _present_members(guild: discord.Guild, request: dict) -> List[discord.Member
 def _approval_block(guild: discord.Guild, request: dict) -> str:
     if _roster_changed(request):
         return "로스터가 바뀌어 승인할 수 없습니다.\n거절해주세요."
-    if request['kind'] == SUB and len(_present_members(guild, request)) != len(request['members']):
+    if request['kind'] != SUB:
+        return ''
+    subs = _present_members(guild, request)
+    if len(subs) != len(request['members']):
         return "대타가 서버에 없어 승인할 수 없습니다.\n거절해주세요."
+    # 로스터에 서버 별명을 넣으므로, 신청 뒤 별명을 팀원의 이름으로 바꾼 대타가 그 팀원의 자리를 차지하지 않게 다시 확인
+    team = _assigned(BotManager.get_instance().get_team_data_manager(), request['team'])[2]
+    if _in_roster(team, subs) or len({normalize_nickname_for_comparison(sub.display_name) for sub in subs}) < len(subs):
+        return "대타의 별명이 다른 선수와 같아 승인할 수 없습니다.\n대타의 별명을 확인해주세요."
     return ''
 
 

@@ -97,7 +97,11 @@ class FindTeamTest(AccountCase):
         late = person(4, '늦게')
         self.guild.members.append(late)
 
-        self.assertEqual(self.manager.find_user_team('4', member=late), '알파팀')
+        for _ in range(2):
+            self.assertEqual(self.manager.find_user_team('4', member=late), '알파팀')
+        self.assertEqual(self.alerts, [
+            '## 팀원 계정 확인\n신청할 때 서버에 없던 이름에 계정을 연결했습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
+        ])
 
     async def test_backup_without_accounts_is_filled_after_restore(self):
         old = {'name': '알파팀', 'players': ['가', '나'], 'staff': ['다'], 'user_id': '1'}
@@ -110,7 +114,7 @@ class FindTeamTest(AccountCase):
         expected = {'가': ['1'], '나': ['2'], '다': ['3']}
         self.assertEqual((team.accounts, grouped.accounts), (expected, expected))
         self.assertEqual(TeamData.from_dict('알파팀', team.to_dict()).accounts, expected)
-        self.assertEqual(self.alerts, [])
+        self.assertEqual(len(self.alerts), 1)
 
 
 class SameNameTest(AccountCase):

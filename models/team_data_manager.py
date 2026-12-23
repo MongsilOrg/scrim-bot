@@ -167,9 +167,23 @@ class TeamDataManager:
         if filled:
             self.save_backup()
             for team, name in filled:
-                self._report_restricted(team, [name])
+                self.report_restricted(team, [name])
+            self._report_filled(filled)
         if filled and assigned:
             self._grant_group_roles(filled)
+
+    def _report_filled(self, filled: List[Tuple[TeamData, str]]) -> None:
+        """신청자가 확인하지 않은 계정이라, 별명을 명단의 이름으로 바꾼 다른 사람인지 운영진이 확인"""
+        lines = []
+        for team, name in filled:
+            key = (normalize_nickname_for_comparison(name), team.account(name))
+            if key not in self._reported_names:
+                self._reported_names.add(key)
+                lines.append(f"{inline_code(team.name)} {inline_code(name)} <@{team.account(name)}>")
+        if lines:
+            self.spawn_task(alerts.send(self.client, warning_view("\n".join([
+                "신청할 때 서버에 없던 이름에 계정을 연결했습니다.", *lines, "같은 사람인지 확인해주세요.",
+            ]), title="팀원 계정 확인")), keep=True)
 
     def _grant_group_roles(self, filled: List[Tuple[TeamData, str]]) -> None:
         for index, group in enumerate(self.groups or []):
@@ -178,7 +192,7 @@ class TeamDataManager:
                 service = BotManager.get_instance().get_team_processor().discord_service
                 self.spawn_task(service.change_group_role(self._guild(), chr(65 + index), joined))
 
-    def _report_restricted(self, team: TeamData, names: List[str]) -> None:
+    def report_restricted(self, team: TeamData, names: List[str]) -> None:
         """정한 계정이 아니어도 이름이 같은 계정의 참가가 제한되어 있으면 막지 않고 운영진에게 확인을 요청"""
         try:
             warning_manager = BotManager.get_instance().get_warning_manager()
@@ -389,7 +403,7 @@ class TeamDataManager:
                 self._mmr_dirty = True
 
             self.save_backup()
-            self._report_restricted(team, team.all_members)
+            self.report_restricted(team, team.all_members)
             self.request_dashboard_refresh()
             return True, ""
 
@@ -521,7 +535,7 @@ class TeamDataManager:
         self.save_backup()
         # 조편성 뒤 로스터 변경은 결과 카드가 참가 제한을 이미 표시
         if enforce_rules:
-            self._report_restricted(new_team, changed)
+            self.report_restricted(new_team, changed)
             self.request_dashboard_refresh()
         return True, ""
 
