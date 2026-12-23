@@ -374,15 +374,15 @@ async def process_team_registration(
             team_data_manager.mark_unverified(team_name)
             success_msg = (
                 f"**{team_name}** 팀을 신청했습니다.\n"
-                f"선수: {players_str}\n"
-                f"스태프: {staff_str}\n"
+                f"선수: {discord.utils.escape_markdown(players_str)}\n"
+                f"스태프: {discord.utils.escape_markdown(staff_str)}\n"
                 f"{MAINTENANCE_SKIP_NOTICE}"
             )
         else:
             success_msg = (
                 f"**{team_name}** 팀을 신청했습니다.\n"
-                f"선수: {players_str}\n"
-                f"스태프: {staff_str}\n"
+                f"선수: {discord.utils.escape_markdown(players_str)}\n"
+                f"스태프: {discord.utils.escape_markdown(staff_str)}\n"
                 f"{build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account)}"
             )
         await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
@@ -698,11 +698,11 @@ def _log_edit_diff(
     if original_team_name != new_team_name:
         diff_parts.append(f"이전 팀명: {original_team_name}")
     if removed:
-        diff_parts.append(f"제외: {', '.join(sorted(removed))}")
+        diff_parts.append(f"제외: {discord.utils.escape_markdown(', '.join(sorted(removed)))}")
     if added:
-        diff_parts.append(f"추가: {', '.join(sorted(added))}")
+        diff_parts.append(f"추가: {discord.utils.escape_markdown(', '.join(sorted(added)))}")
     if switched:
-        diff_parts.append(f"계정 변경: {', '.join(switched)}")
+        diff_parts.append(f"계정 변경: {discord.utils.escape_markdown(', '.join(switched))}")
     return diff_parts
 
 
