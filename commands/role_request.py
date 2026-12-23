@@ -95,9 +95,16 @@ def find_team(manager, member: discord.Member) -> Optional[Tuple[str, str, TeamD
 
 
 def _in_roster(team: TeamData, users: Iterable[discord.abc.User]) -> bool:
+    """스태프 본인은 대타로 뛸 수 있어 이름만 같은 다른 계정일 때만 참"""
     keys = {normalize_nickname_for_comparison(player) for player in team.players}
     ids = {team.account(player) for player in team.players}
-    return any(str(user.id) in ids or normalize_nickname_for_comparison(user.display_name) in keys for user in users)
+    staff = {normalize_nickname_for_comparison(name): team.account(name) for name in team.staff}
+
+    def taken(user: discord.abc.User) -> bool:
+        key = normalize_nickname_for_comparison(user.display_name)
+        return str(user.id) in ids or key in keys or staff.get(key, '') not in ('', str(user.id))
+
+    return any(map(taken, users))
 
 
 def _applicant_team(interaction: discord.Interaction) -> Tuple[Optional[Tuple[str, str, TeamData]], str]:

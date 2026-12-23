@@ -100,7 +100,7 @@ class FindTeamTest(AccountCase):
         for _ in range(2):
             self.assertEqual(self.manager.find_user_team('4', member=late), '알파팀')
         self.assertEqual(self.alerts, [
-            '## 팀원 계정 확인\n신청할 때 서버에 없던 이름에 계정을 연결했습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
+            '## 팀원 계정 확인\n팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
         ])
 
     async def test_backup_without_accounts_is_filled_after_restore(self):

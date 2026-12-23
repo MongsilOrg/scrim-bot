@@ -828,7 +828,11 @@ class DecisionTest(StoreCase):
     async def test_sub_who_took_the_name_of_another_player_is_not_approved(self):
         other = _member(21, "다른대타")
         self.guild.get_member = {20: self.sub, 21: other}.get
-        for name, members, out in (("다", [20], ["가", "나"]), ("다른대타", [20, 21], ["가", "나", "다"])):
+        self.team.staff = ["코치"]
+        self.team.accounts = {"코치": ["30"]}
+        for name, members, out in (
+            ("다", [20], ["가", "나"]), ("다른대타", [20, 21], ["가", "나", "다"]), ("코치", [20], ["가", "나"]),
+        ):
             with self.subTest(name=name):
                 role_requests.add(500, _request(members=members, out=out))
                 self.sub.display_name = name
@@ -842,6 +846,17 @@ class DecisionTest(StoreCase):
                 )
                 self.assertEqual(role_requests.get(500)['status'], PENDING)
         self.substitute.assert_not_awaited()
+
+    async def test_staff_can_play_as_a_sub(self):
+        self.team.staff = ["코치"]
+        self.team.accounts = {"코치": ["20"]}
+        self.sub.display_name = "코치"
+        role_requests.add(500, _request())
+
+        await role_request._decide(self._click(), role_request.APPROVE)
+
+        self.assertEqual(role_requests.get(500)['status'], role_request.APPROVED)
+        self.substitute.assert_awaited_once()
 
     async def test_next_approval_of_the_team_is_checked_against_the_changed_roster(self):
         role_requests.add(500, _request())

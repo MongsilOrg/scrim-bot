@@ -180,9 +180,10 @@ class TeamDataManager:
             if key not in self._reported_names:
                 self._reported_names.add(key)
                 lines.append(f"{inline_code(team.name)} {inline_code(name)} <@{team.account(name)}>")
-        if lines:
+        # 메시지 하나의 글자 수 제한 4,000자
+        for start in range(0, len(lines), 40):
             self.spawn_task(alerts.send(self.client, warning_view("\n".join([
-                "신청할 때 서버에 없던 이름에 계정을 연결했습니다.", *lines, "같은 사람인지 확인해주세요.",
+                "팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.", *lines[start:start + 40], "같은 사람인지 확인해주세요.",
             ]), title="팀원 계정 확인")), keep=True)
 
     def _grant_group_roles(self, filled: List[Tuple[TeamData, str]]) -> None:
