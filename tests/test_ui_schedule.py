@@ -105,7 +105,7 @@ class ScheduleViewTest(unittest.IsolatedAsyncioTestCase):
         buttons = [item for item in view.walk_children() if isinstance(item, discord.ui.Button)]
         self.assertEqual([button.label for button in buttons], ["참가", "불참", "진행 기록"])
         self.assertTrue(all(button.emoji is None for button in buttons))
-        self.assertEqual(buttons[2].url, f"{settings.LABS_URL}/er/scrim/schedule")
+        self.assertEqual(buttons[2].url, f"{settings.LABS_URL}/er/scrim/schedule?utm_source=scrimbot&utm_medium=discord&utm_campaign=schedule")
         texts = [item.content for item in view.walk_children() if isinstance(item, discord.ui.TextDisplay)]
         self.assertEqual(texts, ["## 주간 일정"])
         self.assertFalse([item for item in view.walk_children() if isinstance(item, discord.ui.Separator)])

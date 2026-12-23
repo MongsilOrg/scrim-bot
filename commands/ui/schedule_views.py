@@ -123,7 +123,7 @@ class ScheduleView(LayoutView):
         self.absence_button.callback = self.absence_callback
 
         # 진행 기록은 조 확정 때 자동으로 쌓이고 고치는 곳은 Labs 운영 화면 하나
-        record_button = Button(label="진행 기록", style=ButtonStyle.link, url=f"{settings.LABS_URL}/er/scrim/schedule")
+        record_button = Button(label="진행 기록", style=ButtonStyle.link, url=f"{settings.LABS_URL}/er/scrim/schedule?utm_source=scrimbot&utm_medium=discord&utm_campaign=schedule")
 
         self.add_item(Container(
             TextDisplay(content=status_text),
