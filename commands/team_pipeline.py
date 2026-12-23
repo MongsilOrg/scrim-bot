@@ -721,8 +721,7 @@ async def _send_edit_result(
         body = f"**{new_team_data.name}** 팀을 수정했습니다.\n{MAINTENANCE_SKIP_NOTICE}"
     else:
         mmr_line = build_team_mmr_line(new_team_mmr, new_team_data.players, team_processor.is_test_account)
-        head = f"**{new_team_data.name}** 팀을 수정했습니다." if diff else "바뀐 내용이 없습니다."
-        body = "\n".join([head, *diff, mmr_line])
+        body = "\n".join([f"**{new_team_data.name}** 팀을 수정했습니다.", *diff, mmr_line])
     if sanction_line:
         body += f"\n{sanction_line}"
     if roster_warnings:
