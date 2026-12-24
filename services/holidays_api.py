@@ -19,6 +19,11 @@ _holiday_day: Dict[int, date] = {}
 _holiday_tried: Dict[int, datetime] = {}
 HOLIDAY_RETRY = timedelta(minutes=10)
 _holiday_lock = asyncio.Lock()
+# 그해 자료를 받지 못했을 때만 씀. 설날, 추석, 대체공휴일은 해마다 달라 넣지 않음
+FIXED_HOLIDAYS = {
+    '01-01': '1월 1일', '03-01': '3·1절', '05-01': '노동절', '05-05': '어린이날', '06-06': '현충일',
+    '07-17': '제헌절', '08-15': '광복절', '10-03': '개천절', '10-09': '한글날', '12-25': '성탄절',
+}
 
 SEASON_URL = "https://open-api.bser.io/v2/data/Season"
 SEASON_RETRY = timedelta(minutes=10)
@@ -80,6 +85,9 @@ async def get_holiday_names(
 ) -> List[str]:
     target = _to_date(target_date)
     holidays = await fetch_holidays(target.year)
+    if not holidays:
+        fixed = FIXED_HOLIDAYS.get(f"{target:%m-%d}")
+        return [fixed] if fixed else []
     return holidays.get(target.isoformat(), [])
 
 

@@ -17,7 +17,7 @@ UID_ERROR = "error"
 
 class BSERAPIClient:
     # 시즌 목록을 받지 못했을 때만 씀. 평소에는 holidays_api.rank_season_ids가 정함
-    RANK_SEASON_ID = 41
+    RANK_SEASON_ID = 43
 
     MAX_RETRIES = 4
     INITIAL_WAIT = 1

@@ -37,6 +37,14 @@ class TestRestDayInfo(unittest.IsolatedAsyncioTestCase):
                     patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=holidays)):
                 self.assertEqual((await holidays_api.get_rest_day_info(day))["is_rest_day"], expected)
 
+    async def test_fixed_holidays_without_year_data(self):
+        with patch("services.holidays_api.fetch_holidays", new=AsyncMock(return_value={})):
+            self.assertTrue((await holidays_api.get_rest_day_info(date(2027, 1, 1)))["is_rest_day"])
+            self.assertFalse((await holidays_api.get_rest_day_info(date(2026, 12, 31)))["is_rest_day"])
+        # 자료를 받은 해는 자료만 따름
+        with patch("services.holidays_api.fetch_holidays", new=AsyncMock(return_value={"2027-03-01": ["3·1절"]})):
+            self.assertFalse((await holidays_api.get_rest_day_info(date(2027, 1, 1)))["is_rest_day"])
+
     async def test_designated_weekday_is_rest_day(self):
         with patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=[])), \
                 patch("services.labs_ops.free_days", return_value={"2026-08-19"}):
