@@ -46,7 +46,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         await labs_api.update_notice(self.guild, 'A', board())
         await labs_api.update_notice(self.guild, 'A', board())
 
-        self.rewrite.assert_awaited_once_with('A')
+        self.rewrite.assert_awaited_once_with('A', alert=True)
         self.assertEqual(labs_api.notice_facts('A', DAY), {
             'info': '포인트제 | 4라운드 | 개최 서버이름', 'weather': '1라운드 | 날씨 모래바람', 'url': 'https://labs.example/t/x',
         })
@@ -75,7 +75,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         await labs_api.update_notice(self.guild, 'A', board(played=1, main='비'))
         await labs_api.update_notice(self.guild, 'A', board(played=1, main='비'))
 
-        self.assertEqual(self.rewrite.await_count, 2)
+        self.assertEqual([c.kwargs['alert'] for c in self.rewrite.await_args_list], [True, False])
         self.assertEqual(labs_api.notice_facts('A', DAY)['weather'], '1라운드 | 날씨 모래바람')
 
     async def test_unreadable_board_does_not_raise(self):

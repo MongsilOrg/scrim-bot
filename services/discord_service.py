@@ -165,7 +165,7 @@ class DiscordService:
             except Exception as e2:
                 logger.error(f"[Discord] 에러 메시지 전송 실패 - 채널: {channel.name}: {e2}", exc_info=True)
 
-    async def update_single_group_announcement(self, channel: discord.TextChannel, group_letter: str, group_teams: List[Tuple[str, "TeamData", float]]) -> bool:
+    async def update_single_group_announcement(self, channel: discord.TextChannel, group_letter: str, group_teams: List[Tuple[str, "TeamData", float]], *, alert: bool = True) -> bool:
         try:
             team_data_manager = self._team_data_manager
             message_id = team_data_manager.group_message_ids.get(group_letter)
@@ -213,9 +213,10 @@ class DiscordService:
 
         except Exception as e:
             logger.error(f"[Discord] 기존 조별 공지 메시지 수정 실패: {e}", exc_info=True)
-            await self._alert(
-                f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
-            )
+            if alert:
+                await self._alert(
+                    f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
+                )
             return False
 
     async def _retry_discord(self, coro_factory, *, error_message: str, retries: int = 3, base_delay: float = 0.2) -> bool:

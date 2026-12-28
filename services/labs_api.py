@@ -191,10 +191,12 @@ async def update_notice(guild: discord.Guild, group_letter: str, board: Optional
             facts = state.get('facts', {}).get(group_letter) or facts
         if state.get('code') != code or state.get('noticed', {}).get(group_letter) == facts:
             return
+        # 10분마다 다시 고치는 동안 같은 알림을 되풀이하지 않음
+        first = state.get('facts', {}).get(group_letter) != facts
         state.setdefault('facts', {})[group_letter] = facts
         save_state(state)
         from commands.team_pipeline import update_group_announcement
-        if not await update_group_announcement(group_letter):
+        if not await update_group_announcement(group_letter, alert=first):
             return
         state = load_state()
         if state.get('code') == code:

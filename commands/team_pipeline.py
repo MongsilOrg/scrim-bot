@@ -888,7 +888,7 @@ async def _announce_team_swap(group_letter: str, old_name: str, new_name: str) -
         logger.error(f"[팀수정] 팀 변경 안내 전송 실패: {e}", exc_info=True)
 
 
-async def update_group_announcement(group_letter: str) -> bool:
+async def update_group_announcement(group_letter: str, *, alert: bool = True) -> bool:
     try:
         channel = _group_channel(group_letter)
         if not channel:
@@ -904,14 +904,15 @@ async def update_group_announcement(group_letter: str) -> bool:
 
             team_processor = BotManager.get_instance().get_team_processor()
             return await team_processor.discord_service.update_single_group_announcement(
-                channel, group_letter, list(updated_group_teams)
+                channel, group_letter, list(updated_group_teams), alert=alert,
             )
 
     except Exception as e:
         logger.error(f"[팀수정] 조별 공지 업데이트 실패: {e}", exc_info=True)
-        await alerts.send(BotManager.get_instance().get_client(), warning_view(
-            f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
-        ))
+        if alert:
+            await alerts.send(BotManager.get_instance().get_client(), warning_view(
+                f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
+            ))
         return False
 
 

@@ -160,7 +160,7 @@ class ReserveSwapTest(unittest.IsolatedAsyncioTestCase):
         drawing = []
         overlapped = []
 
-        async def draw(channel, letter, teams):
+        async def draw(channel, letter, teams, **_):
             overlapped.append(bool(drawing))
             drawing.append(letter)
             await asyncio.sleep(0)
