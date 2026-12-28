@@ -32,6 +32,7 @@ _META_FIELDS = [
 ]
 _TOP_FIELDS = [
     ('group_message_ids', 'group_message_ids', None, None, dict),
+    ('group_rest', 'group_rest', None, None, dict),
     ('dashboard_message_id', 'dashboard_message_id', None, None, None),
     ('mmr_message_id', 'mmr_message_id', None, None, None),
     ('cancel_message_id', 'cancel_message_id', None, None, None),

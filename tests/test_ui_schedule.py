@@ -178,6 +178,7 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
                 patch.object(schedule_views, "get_rest_day_info", new=rest_info), \
                 patch.object(schedule_views.operator_log, "deployed", return_value={"C": ["a"]}) as deployed, \
                 patch.object(schedule_manager, "scrim_day", return_value=date(2026, 11, 25)), \
+                patch.object(schedule_views.ImageGenerator, "generate_schedule_image", return_value=None), \
                 patch.object(schedule_views, "upsert_persistent_message", new=upsert):
             await schedule_views.refresh_dashboard(guild, schedule_mgr=mgr)
 
@@ -213,6 +214,7 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(schedule_views, "schedule_members", return_value=[]), \
                 patch.object(schedule_views, "_rest_days", new=AsyncMock(return_value=set())), \
                 patch.object(schedule_views, "delete_old_reminders", new=AsyncMock()) as delete, \
+                patch.object(schedule_views.ImageGenerator, "generate_schedule_image", return_value=None), \
                 patch.object(schedule_views, "upsert_persistent_message", new=AsyncMock(return_value=10)) as upsert:
             await schedule_views.refresh_dashboard(guild, schedule_mgr=mgr)
             self.assertEqual(mgr.status_message_id, 10)

@@ -85,11 +85,10 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
 
     def _service(self, image):
         self.processor = SimpleNamespace(generate_group_image=mock.AsyncMock(return_value=image))
-        manager = SimpleNamespace(group_message_ids={'A': 5}, save_backup=mock.Mock())
+        manager = SimpleNamespace(group_message_ids={'A': 5}, group_rest={}, save_backup=mock.Mock())
         self.enterContext(mock.patch.object(discord_service, 'get_group_role_mention', return_value='<@&1>'))
         self.enterContext(mock.patch.object(discord_service, 'get_group_letter', return_value='A'))
         self.enterContext(mock.patch.object(discord_service, 'get_server_info', return_value={'operate': '라이브 서버'}))
-        self.rest = self.enterContext(mock.patch.object(discord_service, 'get_rest_day_info', new=mock.AsyncMock(return_value={'is_rest_day': False})))
         return discord_service.DiscordService(self.processor, manager)
 
     async def _edited(self, image, created_at):
@@ -136,12 +135,10 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('## 공휴일, 주말 자율 진행\n<@7>\n', texts(sent['view'])[-1])
         self.assertTrue(sent['allowed_mentions'].users)
 
-        self.rest.return_value = rest
         message = SimpleNamespace(created_at=datetime(2026, 12, 27, 8, tzinfo=timezone.utc), edit=mock.AsyncMock())
         channel.fetch_message = mock.AsyncMock(return_value=message)
         self.assertTrue(await service.update_single_group_announcement(channel, 'A', group))
         self.assertEqual(texts(message.edit.await_args.kwargs['view'])[-1], texts(sent['view'])[-1])
-        self.rest.assert_awaited_once_with(date(2026, 12, 27))
 
 
 class ImageHeaderTest(unittest.TestCase):

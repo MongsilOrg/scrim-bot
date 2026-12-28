@@ -12,7 +12,6 @@ from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests, team_accounts
 from services import alerts, labs_api
-from services.holidays_api import get_rest_day_info
 from services.image_generator import ImageHeader
 from services.notion_api import get_server_info
 from utils.helpers import (
@@ -111,7 +110,7 @@ class DiscordService:
             lines = [f"## {header.title}", *lines, header.info, header.weather]
 
         guide = ''
-        if rest and rest['is_rest_day'] and group:
+        if rest and rest.get('is_rest_day') and group:
             top_name, top_team, _ = group[0]
             guide = rest_day_guide(top_name, top_team.user_id, preseason=rest.get('is_preseason', False))
         return GroupRosterView(
@@ -149,6 +148,7 @@ class DiscordService:
 
             team_data_manager = self._team_data_manager
             team_data_manager.group_message_ids[group_letter] = sent_message.id
+            team_data_manager.group_rest[group_letter] = rest or {}
             team_data_manager.save_backup()
 
         except Exception as e:
@@ -175,9 +175,7 @@ class DiscordService:
 
             info = await asyncio.to_thread(get_server_info)
             # 자정이 지나 고쳐도 공지를 올린 날의 제목과 대회를 씀
-            day = target_message.created_at.astimezone(KST).date()
-            header, board_url = self._group_header(group_letter, day)
-            rest = await get_rest_day_info(day)
+            header, board_url = self._group_header(group_letter, target_message.created_at.astimezone(KST).date())
             # dict 삽입 순서가 곧 팀 번호 순서
             teams_by_name = {team_name: team_data for team_name, team_data, _ in group_teams}
             img_io = await self._processor.generate_group_image(
@@ -186,7 +184,8 @@ class DiscordService:
             )
 
             roster_view = self._build_group_notice(
-                channel.guild, group_letter, group_teams, info['operate'], header, has_image=bool(img_io), board_url=board_url, rest=rest,
+                channel.guild, group_letter, group_teams, info['operate'], header, has_image=bool(img_io), board_url=board_url,
+                rest=team_data_manager.group_rest.get(group_letter),
             )
 
             if img_io:

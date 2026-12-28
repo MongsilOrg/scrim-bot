@@ -66,6 +66,8 @@ class TeamDataManager:
         self._reported_names: set = set()
         self.groups: Optional[List[List[Tuple[str, TeamData, float]]]] = None
         self.group_message_ids: Dict[str, int] = {}
+        # 조 공지를 올릴 때의 자율 진행 여부. 다시 조회하면 외부 API 장애 때 평일로 판정됨
+        self.group_rest: Dict[str, dict] = {}
         self.dashboard_message_id: Optional[int] = None
         self.unverified_teams: set = set()
         self.is_maintenance: bool = False
@@ -254,6 +256,7 @@ class TeamDataManager:
             self.scrim_month = None
             self.groups = None
             self.group_message_ids = {}
+            self.group_rest = {}
             self.dashboard_message_id = None
             self.unverified_teams.clear()
             self.is_maintenance = False
