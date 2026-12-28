@@ -21,13 +21,14 @@ class GroupImageMarksTest(unittest.TestCase):
         html = _row(team, {'sub': ['대타<1>'], 'staff': [], 'out': ['a3']})
 
         sep = '<span class="separator">,</span> '
-        self.assertIn(f'a1{sep}a2{sep}a3{sep}<span class="joined">대타&lt;1&gt;</span>', html)
+        names = sep.join(f'<span class="player">{name}</span>' for name in ('a1', 'a2', 'a3'))
+        self.assertIn(f'{names}{sep}<span class="joined">대타&lt;1&gt;</span>', html)
 
     def test_added_staff_is_coloured_after_the_staff_of_the_team(self):
         team = TeamData(name='알파', players=['a1', 'a2', 'a3'], staff=['코치'])
         html = _row(team, {'sub': [], 'staff': ['코치', '분석'], 'out': []})
 
-        self.assertIn('<div class="staff">코치, <span class="joined">분석</span></div>', html)
+        self.assertIn('<div class="staff"><span class="player">코치</span>, <span class="joined">분석</span></div>', html)
 
     def test_marks_left_from_a_roster_changed_later_are_not_drawn_twice(self):
         team = TeamData(name='알파', players=['a1', 'a2', 'a3'])

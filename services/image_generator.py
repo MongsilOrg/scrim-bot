@@ -221,8 +221,8 @@ class ImageGenerator:
         else:
             team_sub = ''
 
-        def _joined(names: list) -> list:
-            return [f'<span class="joined">{_esc(name)}</span>' for name in names]
+        def _names(names: list, css: str = 'player') -> list:
+            return [f'<span class="{css}">{_esc(name)}</span>' for name in names]
 
         marks = marks or {}
         subs = set(marks.get('sub', ()))
@@ -230,13 +230,13 @@ class ImageGenerator:
         new_staff = [name for name in marks.get('staff', ()) if name not in staff]
 
         sep = '<span class="separator">,</span> '
-        player_cells = [_esc(p) for p in players if p not in subs] + [_esc(p) for p in out]
-        player_cells += _joined([p for p in players if p in subs])
+        player_cells = _names([p for p in players if p not in subs] + out)
+        player_cells += _names([p for p in players if p in subs], 'joined')
         long_class = ' long' if _is_long(players + out) else ''
         players_text = sep.join(player_cells) if player_cells else '-'
         members_sub = ''
         if staff or new_staff:
-            staff_text = ', '.join([_esc(s) for s in staff] + _joined(new_staff))
+            staff_text = ', '.join(_names(staff) + _names(new_staff, 'joined'))
             members_sub = f'<div class="staff">{staff_text}</div>'
 
         mmr_display = '<td class="mmr mmr-unverified">점검</td>' if is_unverified else f'<td class="mmr mmr-value">{mmr:.2f}</td>'
