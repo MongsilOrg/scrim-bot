@@ -3,7 +3,7 @@ import json
 import os
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 from config.logging_config import get_logger
 from config.settings import settings
@@ -38,6 +38,22 @@ def _week_label(monday: datetime) -> str:
     last = monday + timedelta(days=ACTIVE_DAYS[-1])
     end = f"{last.day}일" if last.month == monday.month else f"{last.month}월 {last.day}일"
     return f"{monday.month}월 {monday.day}일부터 {end}까지"
+
+
+class DayPlan(NamedTuple):
+    weekday: str
+    day: Optional[date]
+    done: bool
+    # 조 이름과 운영진 이름. 조 기록이 없으면 조 이름은 빈 문자열
+    people: List[Tuple[str, str]]
+    rest: bool = False
+
+
+class WeekStatus(NamedTuple):
+    period: str
+    days: List[DayPlan]
+    absent: List[Tuple[str, str]]
+    missing: List[str]
 
 
 class ScheduleManager:
@@ -124,41 +140,50 @@ class ScheduleManager:
         responded.update(self.absence_reasons.keys())
         return responded
 
-    def get_status_text(
+    def get_week_status(
         self,
         all_admin_ids: List[Tuple[str, str]],
         groups: Optional[Dict[int, Dict[str, List[str]]]] = None,
-    ) -> str:
-        """all_admin_ids 항목은 user_id, display_name 쌍. groups는 요일마다 조와 그 조를 진행한 사람"""
-        lines = [f"## 주간 일정\n{self.week_label}"]
+    ) -> WeekStatus:
+        """all_admin_ids 항목은 user_id, display_name 쌍. groups는 요일마다 조와 그 조를 진행한 사람.
+        지난 요일은 진행 기록이나 자율 진행이 있을 때만 넣음"""
         today = scrim_day()
-        done, upcoming = [], []
+        days = []
         for day_index in ACTIVE_DAYS:
             day = self._day_date(day_index)
             past = day is not None and day < today
             deployed = self.actual_deployments.get(day_index)
+            weekday = WEEKDAYS[day_index]
             if deployed:
-                names = self._deployed_names(deployed, (groups or {}).get(day_index, {}))
-                done.append(f"{WEEKDAYS[day_index]} {names}")
+                days.append(DayPlan(weekday, day, True, self._deployed_people(deployed, (groups or {}).get(day_index, {}))))
             elif day_index in self.rest_days:
-                (done if past else upcoming).append(f"{WEEKDAYS[day_index]} 자율 진행")
+                days.append(DayPlan(weekday, day, past, [], rest=True))
             elif not past:
-                names = ', '.join(self._name(uid) for uid in self.ranked_for_day(day_index))
-                upcoming.append(f"{WEEKDAYS[day_index]} {names or '없음'}")
-        for title, rows in (('진행', done), ('참가', upcoming)):
+                days.append(DayPlan(weekday, day, False, [('', self._name(uid)) for uid in self.ranked_for_day(day_index)]))
+
+        absent = sorted((uid for uid, chosen in self.availability.items() if not chosen), key=self._name)
+        responded = self.get_responded_user_ids()
+        return WeekStatus(
+            self.week_label,
+            days,
+            [(self._name(uid), self.absence_reasons.get(uid, {}).get(-1) or '') for uid in absent],
+            # 모든 요일이 자율 진행이면 응답할 것이 없음
+            [] if self.all_rest else [name for uid, name in all_admin_ids if uid not in responded],
+        )
+
+    @staticmethod
+    def status_text(week: WeekStatus) -> str:
+        lines = [f"## 주간 일정\n{week.period}"]
+        for title, done in (('진행', True), ('참가', False)):
+            rows = [
+                f"{d.weekday} " + ('자율 진행' if d.rest else ', '.join(f"{g}조 {name}" if g else name for g, name in d.people) or '없음')
+                for d in week.days if d.done == done
+            ]
             if rows:
                 lines += ['', f'**{title}**', *rows]
-
-        tail = []
-        absent = [uid for uid, days in self.availability.items() if not days]
-        for uid in sorted(absent, key=self._name):
-            reason = self.absence_reasons.get(uid, {}).get(-1)
-            tail.append(f"**불참** {self._name(uid)}: {reason}" if reason else f"**불참** {self._name(uid)}")
-        responded = self.get_responded_user_ids()
-        not_responded = [name for uid, name in all_admin_ids if uid not in responded]
-        # 모든 요일이 자율 진행이면 응답할 것이 없음
-        if not_responded and not self.all_rest:
-            tail.append(f"**미응답** {', '.join(not_responded)}")
+        tail = [f"**불참** {name}: {reason}" if reason else f"**불참** {name}" for name, reason in week.absent]
+        if week.missing:
+            tail.append(f"**미응답** {', '.join(week.missing)}")
         if tail:
             lines += ['', *tail]
         return '\n'.join(lines)
@@ -166,15 +191,14 @@ class ScheduleManager:
     def _name(self, user_id: str) -> str:
         return self.admin_names.get(user_id, '알 수 없음')
 
-    def _deployed_names(self, deployed: List[str], groups: Dict[str, List[str]]) -> str:
+    def _deployed_people(self, deployed: List[str], groups: Dict[str, List[str]]) -> List[Tuple[str, str]]:
         # 조 기록이 없는 날과 운영 화면에서 넣은 사람은 이름만 적음
-        parts = [
-            f"{letter}조 {self._name(uid)}"
+        people = [
+            (letter, self._name(uid))
             for letter in sorted(groups) for uid in groups[letter] if uid in deployed
         ]
         grouped = {uid for uids in groups.values() for uid in uids}
-        parts += [self._name(uid) for uid in deployed if uid not in grouped]
-        return ', '.join(parts)
+        return people + [('', self._name(uid)) for uid in deployed if uid not in grouped]
 
     def _day_date(self, day_index: int) -> Optional[date]:
         return (self.week_start + timedelta(days=day_index)).date() if self.week_start else None

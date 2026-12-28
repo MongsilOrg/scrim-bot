@@ -76,7 +76,7 @@ class AnsweredReminderTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.deleted, self.edited = AsyncMock(), AsyncMock()
         self.mgr = SimpleNamespace(
-            reminder_message_ids=[7], reminder_shown=["1", "2", "3"], get_status_text=lambda admins, groups: "일정",
+            reminder_message_ids=[7], reminder_shown=["1", "2", "3"], get_week_status=lambda admins, groups: None, status_text=lambda week: "일정",
             week_start=None, actual_deployments={}, rest_days=set(), all_rest=False,
             status_message_id=9, save_backup=MagicMock(),
         )
@@ -89,6 +89,7 @@ class AnsweredReminderTest(unittest.IsolatedAsyncioTestCase):
         self.mgr.get_responded_user_ids = lambda: responded
         members = [_member(1, "a"), _member(2, "b"), _member(3, "c")]
         with patch.object(schedule_views, "schedule_members", return_value=members), \
+             patch.object(schedule_views.ImageGenerator, "generate_schedule_image", return_value=None), \
              patch.object(schedule_views, "upsert_persistent_message", new=AsyncMock(return_value=9)):
             await schedule_views.refresh_dashboard(guild, schedule_mgr=self.mgr)
 

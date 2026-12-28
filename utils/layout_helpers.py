@@ -1,4 +1,5 @@
 import time
+from collections.abc import Callable
 from datetime import date, datetime
 
 import aiohttp
@@ -172,12 +173,14 @@ async def upsert_persistent_message(
     channel: discord.abc.Messageable,
     message_id: int | None,
     view: LayoutView,
+    files: Callable[[], list[discord.File]] = list,
 ) -> int:
-    """일시적인 실패는 그대로 올림. 이때 새로 게시하면 상시 메시지가 둘로 남음."""
+    """일시적인 실패는 그대로 올림. 이때 새로 게시하면 상시 메시지가 둘로 남음.
+    전송이 끝난 File은 다시 쓸 수 없어 files는 부를 때마다 새로 만듦"""
     if message_id:
         message = channel.get_partial_message(message_id)
         try:
-            await message.edit(view=view, content=None, embed=None)
+            await message.edit(view=view, content=None, embed=None, attachments=files())
             return message_id
         except discord.NotFound:
             pass
@@ -192,7 +195,7 @@ async def upsert_persistent_message(
             except DISCORD_ERRORS as e:
                 logger.warning(f"[레이아웃] 기존 상시 메시지 삭제 실패: {e}")
 
-    return (await channel.send(view=view)).id
+    return (await channel.send(view=view, files=files())).id
 
 
 _button_cooldowns: dict = {}

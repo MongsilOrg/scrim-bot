@@ -19,6 +19,7 @@ logger = get_logger('image_generator')
 
 TOURNAMENT_COLOR = '#FB9206'
 PLAYERS_LINE_WIDTH = 45
+SCHEDULE_NAME_WIDTH = 13
 
 if platform.system() == 'Windows':
     _WKHTML_FALLBACKS = (r'C:\Program Files\wkhtmltopdf\bin\wkhtmltoimage.exe',)
@@ -95,13 +96,60 @@ def _esc(s: str) -> str:
     return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
+def _width(text: str) -> float:
+    """글자 폭. 한글은 영문과 숫자의 1.6배"""
+    return sum(1.6 if ord(c) > 0x2E7F else 1 for c in text)
+
+
 def _is_long(names: list) -> bool:
-    """본문 크기로는 선수 칸 한 줄에 들어가지 않는 명단. 한글은 영문과 숫자의 1.6배 폭"""
-    text = ', '.join(names)
-    return sum(1.6 if ord(c) > 0x2E7F else 1 for c in text) > PLAYERS_LINE_WIDTH
+    """본문 크기로는 선수 칸 한 줄에 들어가지 않는 명단"""
+    return _width(', '.join(names)) > PLAYERS_LINE_WIDTH
 
 
 class ImageGenerator:
+
+    @staticmethod
+    async def generate_schedule_image_async(week) -> Optional[BytesIO]:
+        return await asyncio.to_thread(ImageGenerator.generate_schedule_image, week)
+
+    @staticmethod
+    def generate_schedule_image(week) -> Optional[BytesIO]:
+        """week는 ScheduleManager.get_week_status의 결과"""
+        try:
+            return _render_html_to_image(ImageGenerator._create_schedule_html(week))
+        except Exception as e:
+            logger.error(f"[이미지생성] 주간 일정 이미지 생성 실패: {e}", exc_info=True)
+            return None
+
+    @staticmethod
+    def _create_schedule_html(week) -> str:
+        head = ''.join(
+            f'<th><div class="day">{d.weekday}{f" {d.day.month}/{d.day.day}" if d.day else ""}</div>'
+            f'<div class="state{"" if d.done or d.rest else " joining"}">{"자율 진행" if d.rest else "진행" if d.done else "참가"}</div></th>'
+            for d in week.days
+        )
+
+        def cell(d, i: int) -> str:
+            if i >= len(d.people):
+                return '<span class="none">없음</span>' if i == 0 and not d.rest else ''
+            group, name = d.people[i]
+            label = f'<span class="group">{group}조</span> ' if group else ''
+            long_class = ' class="long"' if _width(name) + (5 if group else 0) > SCHEDULE_NAME_WIDTH else ''
+            return f'{label}<span{long_class}>{_esc(name)}</span>'
+
+        rows = max([len(d.people) for d in week.days] + [0 if all(d.rest for d in week.days) else 1])
+        body = ''.join(
+            f'<tr{" class=first" if i == 0 else ""}>' + ''.join(f'<td>{cell(d, i)}</td>' for d in week.days) + '</tr>'
+            for i in range(rows)
+        )
+        notes = [('불참', f'{_esc(name)}: {_esc(reason)}' if reason else _esc(name)) for name, reason in week.absent]
+        if week.missing:
+            notes.append(('미응답', ', '.join(f'<span class="person">{_esc(name)}</span>' for name in week.missing)))
+        notes_html = ''.join(f'<tr><td class="label">{label}</td><td>{text}</td></tr>' for label, text in notes)
+        return _load_template('schedule_table.html').format(
+            period=_esc(week.period), day_cells=head, body_rows=body,
+            notes_html=f'<table class="notes">{notes_html}</table>' if notes else '',
+        )
 
     @staticmethod
     async def generate_mmr_images_async(teams_data: dict, *, unverified_teams: set = None,

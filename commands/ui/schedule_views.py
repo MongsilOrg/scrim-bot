@@ -1,4 +1,6 @@
+import asyncio
 from datetime import timedelta
+from io import BytesIO
 from typing import Dict, List, Set
 
 import discord
@@ -6,7 +8,7 @@ from discord import ButtonStyle, Color
 from discord.components import CheckboxGroupOption
 from discord.ui import (
     ActionRow, Button, CheckboxGroup, Container, Label, LayoutView,
-    Modal, TextDisplay, TextInput,
+    MediaGallery, Modal, TextDisplay, TextInput,
 )
 
 from bot.manager import BotManager
@@ -14,6 +16,7 @@ from config.logging_config import get_logger
 from config.settings import settings
 from models.schedule_manager import ACTIVE_DAYS, EXCLUDED_USER_IDS, WEEKDAYS
 from services.holidays_api import get_rest_day_info
+from services.image_generator import ImageGenerator
 from utils import operator_log
 from utils.layout_helpers import (
     DISCORD_ERRORS, check_cooldown,
@@ -27,6 +30,9 @@ from utils.helpers import is_admin
 logger = get_logger('schedule_views')
 
 RESPOND_TEXT = "위 메시지에서 참가나 불참을 선택해주세요."
+SCHEDULE_IMAGE_FILENAME = 'schedule.png'
+
+_refresh_lock = asyncio.Lock()
 
 
 class AvailabilityModal(Modal):
@@ -114,7 +120,7 @@ async def _ensure_schedule_ready(interaction: discord.Interaction):
 
 class ScheduleView(LayoutView):
 
-    def __init__(self, status_text: str):
+    def __init__(self, status_text: str, *, has_image: bool = False):
         super().__init__(timeout=None)
         self.register_button = Button(label="참가", style=ButtonStyle.primary, custom_id="scrim_schedule_register")
         self.register_button.callback = self.register_callback
@@ -126,7 +132,8 @@ class ScheduleView(LayoutView):
         record_button = Button(label="진행 기록", style=ButtonStyle.link, url=f"{settings.LABS_URL}/er/scrim/schedule?utm_source=scrimbot&utm_medium=discord&utm_campaign=schedule")
 
         self.add_item(Container(
-            TextDisplay(content=status_text),
+            MediaGallery(discord.MediaGalleryItem(media=f"attachment://{SCHEDULE_IMAGE_FILENAME}"))
+            if has_image else TextDisplay(content=status_text),
             ActionRow(self.register_button, self.absence_button, record_button),
             accent_colour=Color.blue(),
         ))
@@ -226,6 +233,12 @@ def _day_groups(schedule_mgr) -> Dict[int, Dict[str, List[str]]]:
 
 
 async def refresh_dashboard(guild: discord.Guild, schedule_mgr=None) -> None:
+    # 동시에 그리면 먼저 시작한 옛 이미지가 나중에 올라갈 수 있음
+    async with _refresh_lock:
+        await _refresh_dashboard(guild, schedule_mgr)
+
+
+async def _refresh_dashboard(guild: discord.Guild, schedule_mgr) -> None:
     if schedule_mgr is None:
         schedule_mgr = BotManager.get_instance().get_schedule_manager()
 
@@ -249,9 +262,14 @@ async def refresh_dashboard(guild: discord.Guild, schedule_mgr=None) -> None:
         else:
             await delete_old_reminders(channel, schedule_mgr)
 
-    view = ScheduleView(schedule_mgr.get_status_text(all_admins, _day_groups(schedule_mgr)))
+    week = schedule_mgr.get_week_status(all_admins, _day_groups(schedule_mgr))
+    img_io = await ImageGenerator.generate_schedule_image_async(week)
+    view = ScheduleView(schedule_mgr.status_text(week), has_image=bool(img_io))
 
-    new_id = await upsert_persistent_message(channel, schedule_mgr.status_message_id, view)
+    def files() -> List[discord.File]:
+        return [discord.File(BytesIO(img_io.getvalue()), filename=SCHEDULE_IMAGE_FILENAME)] if img_io else []
+
+    new_id = await upsert_persistent_message(channel, schedule_mgr.status_message_id, view, files)
     if new_id != schedule_mgr.status_message_id:
         schedule_mgr.status_message_id = new_id
         schedule_mgr.save_backup()

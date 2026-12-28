@@ -1,5 +1,6 @@
 import unittest
 from datetime import date, datetime
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -9,6 +10,7 @@ from commands.ui import schedule_views
 from config.settings import settings
 from models import schedule_manager
 from models.schedule_manager import ScheduleManager
+from services.image_generator import ImageGenerator
 from utils.helpers import KST
 
 MONDAY = datetime(2026, 11, 23, tzinfo=KST)
@@ -26,7 +28,7 @@ def _manager():
 
 def _status(mgr, today, groups=None):
     with patch.object(schedule_manager, "scrim_day", return_value=today):
-        return mgr.get_status_text([(uid, name) for uid, name in mgr.admin_names.items()] + [("e", "Eve")], groups)
+        return mgr.status_text(mgr.get_week_status([(uid, name) for uid, name in mgr.admin_names.items()] + [("e", "Eve")], groups))
 
 
 class WeekLabelTest(unittest.TestCase):
@@ -94,8 +96,24 @@ class StatusTextTest(unittest.TestCase):
     def test_everyone_answered_has_no_missing_row(self):
         mgr = _manager()
         with patch.object(schedule_manager, "scrim_day", return_value=date(2026, 11, 23)):
-            text = mgr.get_status_text([("a", "Alice")])
+            text = mgr.status_text(mgr.get_week_status([("a", "Alice")]))
         self.assertNotIn("**미응답**", text)
+
+
+class ScheduleImageTest(unittest.TestCase):
+    def test_every_name_and_note_is_in_the_image(self):
+        mgr = _manager()
+        mgr.admin_names["a"] = "<Al>"
+        mgr.actual_deployments = {0: ["a", "b"]}
+        mgr.rest_days = {3}
+        with patch.object(schedule_manager, "scrim_day", return_value=date(2026, 11, 24)):
+            week = mgr.get_week_status([("e", "Eve")], {0: {"A": ["a"]}})
+        html = ImageGenerator._create_schedule_html(week)
+
+        for part in ("월 11/23", '<span class="group">A조</span> <span>&lt;Al&gt;</span>', "자율 진행", "Dan: 출장", "미응답", "Eve"):
+            self.assertIn(part, html)
+        self.assertNotIn("없음", html)
+        self.assertEqual(html.count("<tr"), 2 + 3 + 2)
 
 
 class ScheduleViewTest(unittest.IsolatedAsyncioTestCase):
@@ -169,6 +187,22 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("화 C조 Alice", text)
         self.assertIn("금 자율 진행", text)
         mgr.save_backup.assert_not_called()
+
+    async def test_image_replaces_the_text(self):
+        mgr = _manager()
+        mgr.status_message_id = 9
+        guild = SimpleNamespace(get_channel=lambda cid: object())
+        with patch.object(schedule_views, "schedule_members", return_value=[]), \
+                patch.object(schedule_views, "_rest_days", new=AsyncMock(return_value=set())), \
+                patch.object(schedule_views.ImageGenerator, "generate_schedule_image", return_value=BytesIO(b"png")), \
+                patch.object(schedule_views, "upsert_persistent_message", new=AsyncMock(return_value=9)) as upsert:
+            await schedule_views.refresh_dashboard(guild, schedule_mgr=mgr)
+
+        _, _, view, files = upsert.await_args.args
+        self.assertIsInstance(view.children[0].children[0], discord.ui.MediaGallery)
+        self.assertEqual([b.label for b in view.children[0].children[1].children], ["참가", "불참", "진행 기록"])
+        # 편집이 실패해 새로 올릴 때도 첨부가 비지 않음
+        self.assertEqual([files()[0].fp.read(), files()[0].fp.read()], [b"png", b"png"])
 
     async def test_replaced_message_is_saved_and_reminders_wait_for_members(self):
         mgr = _manager()

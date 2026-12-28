@@ -34,7 +34,7 @@ class ScheduleStatusTextTest(unittest.TestCase):
         mgr.actual_deployments = {0: ["a"]}
 
         with patch("models.schedule_manager.scrim_day", return_value=date(2026, 10, 6)):
-            text = mgr.get_status_text([("a", "Alice"), ("b", "Bob"), ("c", "Carol")])
+            text = mgr.status_text(mgr.get_week_status([("a", "Alice"), ("b", "Bob"), ("c", "Carol")]))
 
         self.assertIsNone(FORBIDDEN.search(text), text)
         self.assertIsNone(re.search(r"\d명|\d건|\d회", text), text)
