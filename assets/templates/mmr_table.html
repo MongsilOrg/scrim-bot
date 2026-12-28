@@ -82,11 +82,7 @@
         width: {cards_width}px;
     }}
     .cards td {{
-        border-top: 2px solid #2a2c33;
         vertical-align: top;
-    }}
-    .cards tr:first-child td, .cards .gap {{
-        border-top: 0;
     }}
     .cards .gap {{
         width: 1.3em;
@@ -94,6 +90,10 @@
     .card {{
         position: relative;
         padding: 0.16em 0 0.16em 1.7em;
+        border-top: 2px solid #2a2c33;
+    }}
+    .card:first-child {{
+        border-top: 0;
     }}
     .card .rank, .card .mmr {{
         position: absolute;
@@ -116,7 +116,7 @@
         color: #8b8e98;
     }}
     .people {{
-        font-size: 0.9em;
+        font-size: 0.95em;
     }}
     .chunk, .seed, .mmr {{
         white-space: nowrap;
@@ -138,7 +138,7 @@
         margin-right: 0.35em;
     }}
     .people .staff {{
-        font-size: 0.84em;
+        font-size: 0.8em;
     }}
     .seed {{
         color: #f0c468;

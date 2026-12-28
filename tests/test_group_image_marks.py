@@ -3,7 +3,7 @@ import unittest
 
 from models.team_data import TeamData
 from services import image_generator
-from services.image_generator import IMAGE_HEIGHT, ImageGenerator, ImageHeader, _choose_layout, _layout_height, _rows_html
+from services.image_generator import IMAGE_HEIGHT, ImageGenerator, ImageHeader, _choose_layout, _layout_height, _rows_html, _split
 
 
 def _row(team, marks=None):
@@ -69,8 +69,12 @@ class MmrListTest(unittest.TestCase):
 
         self.assertEqual(html.count('class="card"'), 20)
         ranks = [int(rank) for rank in re.findall(r'class="rank">(\d+)<', html)]
-        self.assertEqual(ranks[:4], [1, 11, 2, 12])
-        self.assertEqual(sorted(ranks), list(range(1, 21)))
+        self.assertEqual(ranks, list(range(1, 21)))
+        self.assertEqual(html.count('class=gap'), 1)
+
+    def test_columns_are_split_where_the_tallest_is_shortest(self):
+        self.assertEqual(_split([3, 1, 1, 1, 1, 1], 2), [(0, 2), (2, 6)])
+        self.assertEqual(_split([1] * 6, 3), [(0, 2), (2, 4), (4, 6)])
 
     def test_layout_fits_the_height_discord_shows_without_shrinking(self):
         for count in range(1, 44):

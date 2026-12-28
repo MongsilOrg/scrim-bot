@@ -27,7 +27,7 @@ SIDE = 40
 
 # 팀 표의 글자 크기. TEAM_FONT만 px이고 나머지는 mmr_table.html의 em 값과 같음
 TEAM_FONT = 34
-PEOPLE_EM = 0.9
+PEOPLE_EM = 0.95
 SUB_EM = 0.76
 LINE_EM = 1.12
 RANK_EM = 1.7
@@ -184,6 +184,25 @@ def _card_lines(team: _TeamText, width: float) -> tuple:
     return top, _lines(people + staff, width - RANK_EM)
 
 
+def _card_heights(teams: list, columns: int, scale: float) -> list:
+    """팀마다 차지하는 높이. 팀 글자 크기의 배수"""
+    width = ((IMAGE_WIDTH - 2 * SIDE) / (TEAM_FONT * scale) - COLUMN_GAP_EM * (columns - 1)) / columns
+    lines = (_card_lines(t, width) for t in teams)
+    return [LINE_EM * (top + people * PEOPLE_EM) + CARD_PADDING_EM for top, people in lines]
+
+
+def _split(heights: list, columns: int) -> list:
+    """순위를 유지하며 가장 긴 단이 가장 짧아지게 나눈 (시작, 끝)"""
+    best = {(0, 0): (0.0, [])}
+    for column in range(1, columns + 1):
+        for end in range(len(heights) + 1):
+            best[column, end] = min(
+                (max(best[column - 1, start][0], sum(heights[start:end])), best[column - 1, start][1] + [(start, end)])
+                for start in range(end + 1) if (column - 1, start) in best
+            )
+    return best[columns, len(heights)][1]
+
+
 def _layout_height(teams: list, columns: int, scale: float) -> float:
     font = TEAM_FONT * scale
     if columns == 1:
@@ -194,12 +213,8 @@ def _layout_height(teams: list, columns: int, scale: float) -> float:
             right = LINE_EM * PEOPLE_EM * _lines(_chunks(t.people, PEOPLE_EM), people_width)
             total += max(left, right + LINE_EM * SUB_EM * bool(t.staff)) + ROW_PADDING_EM
         return total * font + 14
-    width = ((IMAGE_WIDTH - 2 * SIDE) / font - COLUMN_GAP_EM * (columns - 1)) / columns
-    total = 0.0
-    for row in _card_rows(teams, columns):
-        lines = [_card_lines(t, width) for t in row if t]
-        total += max(LINE_EM * (top + people * PEOPLE_EM) for top, people in lines) + CARD_PADDING_EM
-    return total * font + 20
+    heights = _card_heights(teams, columns, scale)
+    return max(sum(heights[start:end]) for start, end in _split(heights, columns)) * font + 20
 
 
 def _choose_layout(teams: list) -> tuple:
@@ -211,12 +226,6 @@ def _choose_layout(teams: list) -> tuple:
         if scale > best[1] * 1.08:
             best = (columns, scale)
     return best
-
-
-def _card_rows(teams: list, columns: int) -> list:
-    """순위가 한 단의 위에서 아래로 이어지도록 나눈 행"""
-    count = -(-len(teams) // columns)
-    return [[teams[i + c * count] if i + c * count < len(teams) else None for c in range(columns)] for i in range(count)]
 
 
 def _names_html(names: list, label: str = '') -> str:
@@ -249,21 +258,21 @@ def _rows_html(teams: list) -> str:
             '<th class="members">선수</th><th class="mmr">MMR</th></tr>' + ''.join(rows) + '</table>')
 
 
-def _cards_html(teams: list, columns: int) -> str:
-    def card(t: Optional[_TeamText]) -> str:
-        if t is None:
-            return '<td></td>'
+def _cards_html(teams: list, columns: int, scale: float) -> str:
+    def card(t: _TeamText) -> str:
         seed = f' <span class="seed">{_esc(t.seed)}</span>' if t.seed else ''
         staff = f' <span class="staff">{_names_html(t.staff, STAFF_LABEL)}</span>' if t.staff else ''
         return (
-            f'<td><div class="card"><div class="rank">{t.rank}</div><div class="mmr">{_mmr_html(t.mmr)}</div>'
+            f'<div class="card"><div class="rank">{t.rank}</div><div class="mmr">{_mmr_html(t.mmr)}</div>'
             f'<div class="top"><span class="team">{_esc(t.name)}</span>{seed}</div>'
-            f'<div class="people"><span class="players">{_names_html(t.people) or "-"}</span>{staff}</div></div></td>'
+            f'<div class="people"><span class="players">{_names_html(t.people) or "-"}</span>{staff}</div></div>'
         )
 
-    gap = '<td class="gap"></td>'
-    rows = ''.join(f'<tr>{gap.join(card(t) for t in row)}</tr>' for row in _card_rows(teams, columns))
-    return f'<table class="cards">{rows}</table>'
+    cells = [
+        f'<td>{"".join(card(t) for t in teams[start:end])}</td>'
+        for start, end in _split(_card_heights(teams, columns, scale), columns)
+    ]
+    return f'<table class="cards"><tr>{"<td class=gap></td>".join(cells)}</tr></table>'
 
 
 class ImageGenerator:
@@ -389,5 +398,5 @@ class ImageGenerator:
             cards_width=IMAGE_WIDTH - 2 * SIDE,
             name_width=NAME_WIDTH if header else round(_name_width(teams, scale)),
             head_html=head_html,
-            body_html=_rows_html(teams) if columns == 1 else _cards_html(teams, columns),
+            body_html=_rows_html(teams) if columns == 1 else _cards_html(teams, columns, scale),
         )
