@@ -40,6 +40,7 @@ class GroupRosterView(LayoutView):
         *,
         message_text: str = "",
         has_image: bool = True,
+        board_url: str = "",
     ):
         super().__init__(timeout=None)
         self.group_letter = group_letter
@@ -59,7 +60,10 @@ class GroupRosterView(LayoutView):
             custom_id=f"roster_change_{group_letter}"
         )
         self.roster_change_button.callback = self.roster_change_callback
-        children.append(ActionRow(self.roster_change_button))
+        buttons = [self.roster_change_button]
+        if board_url:
+            buttons.insert(0, Button(label="순위표", style=ButtonStyle.link, url=board_url))
+        children.append(ActionRow(*buttons))
         self.add_item(Container(*children, accent_colour=Color.blue()))
 
     async def roster_change_callback(self, interaction: discord.Interaction) -> None:

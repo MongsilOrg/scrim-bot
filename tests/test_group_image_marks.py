@@ -27,7 +27,7 @@ class GroupImageMarksTest(unittest.TestCase):
         team = TeamData(name='알파', players=['a1', 'a2', 'a3'], staff=['코치'])
         html = _row(team, {'sub': [], 'staff': ['코치', '분석'], 'out': []})
 
-        self.assertIn('<span class="staff">코치, <span class="joined">분석</span></span>', html)
+        self.assertIn('<div class="staff">코치, <span class="joined">분석</span></div>', html)
 
     def test_marks_left_from_a_roster_changed_later_are_not_drawn_twice(self):
         team = TeamData(name='알파', players=['a1', 'a2', 'a3'])

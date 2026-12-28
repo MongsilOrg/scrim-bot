@@ -476,6 +476,8 @@ class ScrimOrchestrator:
         self._mark_stage(STAGE_LABS)
         if client:
             labs_api.start_backup_poll(client)
+        for letter in letters:
+            await labs_api.update_notice(guild, letter)
         missing = result.get('missing') or []
         logger.info(f"[Labs] 대회 {result['code']} 연결 - 조: {', '.join(letters)}, Labs 계정 없는 운영진 {len(missing)}명")
         return True
@@ -519,9 +521,8 @@ class ScrimOrchestrator:
 
                 await service.clear_channel_messages(channel)
                 if group:
-                    message = service.create_group_announcement_message(group_letter, info)
                     await service.send_group_announcement_with_image(
-                        channel, message, group, is_rest_day=is_rest_day, is_preseason=is_preseason,
+                        channel, info['operate'], group, is_rest_day=is_rest_day, is_preseason=is_preseason,
                     )
             except Exception as e:
                 logger.error(f"[Discord] 조별 공지 전송 실패 - 조: {group_letter}조: {e}", exc_info=True)

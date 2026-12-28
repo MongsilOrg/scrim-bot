@@ -22,6 +22,8 @@ SCRIM_RULES = {
     'bans': 'basic',
 }
 
+MODES = {'points': '포인트제', 'checkpoint': '체크포인트', 'double': '더블 체크포인트'}
+
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 # 마지막 CSV를 몽실봇이 Labs에 넣을 시간을 두고 다시 확인. 라운드 간격보다 긴 마지막 확인은 치른 라운드까지 보냄
 BACKUP_CHECK_DELAYS = (20, 60, 180, 600, 3600)
@@ -119,7 +121,8 @@ async def create_scrim(guild: discord.Guild, letters: List[str], today: Optional
         return None
     state = load_state()
     posted = state.get('posted', []) if state.get('code') == result['code'] else []
-    save_state({'date': today.isoformat(), 'code': result['code'], 'groups': letters, 'posted': posted})
+    facts = state.get('facts', {}) if state.get('code') == result['code'] else {}
+    save_state({'date': today.isoformat(), 'code': result['code'], 'groups': letters, 'posted': posted, 'facts': facts})
     return result
 
 
@@ -151,6 +154,49 @@ async def fetch_board(code: str, group_letter: str) -> Optional[dict]:
     return await request('GET', f"/api/bot/t/{code}?group={group_letter}")
 
 
+def notice_facts(group_letter: str, day: date) -> Dict[str, str]:
+    """그날 조 공지에 넣을 대회 정보(info, weather, url). 대회가 없으면 빈 dict"""
+    state = load_state()
+    return state.get('facts', {}).get(group_letter, {}) if enabled() and state.get('date') == day.isoformat() else {}
+
+
+def _board_facts(board: dict, guild: discord.Guild) -> Dict[str, str]:
+    info = [MODES.get(board['mode'], board['mode'])]
+    # 체크포인트 방식은 라운드 수가 정해져 있지 않음
+    if board['mode'] == 'points':
+        info.append(f"{board['plannedRounds']}라운드")
+    if host := board.get('host'):
+        member = guild.get_member(int(host['id']))
+        info.append(f"개최 {member.display_name if member else host['name']}")
+    following = board.get('next')
+    weather = ''
+    if following and not board.get('played'):
+        names = ', '.join(w for w in (following.get('main'), following.get('sub')) if w)
+        weather = f"{following['roundNo']}라운드 | 날씨 {names}" if names else ''
+    return {'info': ' | '.join(info), 'weather': weather, 'url': board['url']}
+
+
+async def update_notice(guild: discord.Guild, group_letter: str, board: Optional[dict] = None) -> None:
+    """대회 정보가 바뀌었으면 저장하고 조 공지를 다시 씀. 경기가 시작된 뒤에는 처음 넣을 때만 씀"""
+    try:
+        code = load_state().get('code')
+        board = board or await fetch_board(code, group_letter)
+        if not board:
+            return
+        facts = _board_facts(board, guild)
+        # 보드를 읽는 동안 다른 조가 기록했을 수 있어 다시 읽음
+        state = load_state()
+        old = state.get('facts', {}).get(group_letter)
+        if state.get('code') != code or old == facts or (old and board.get('played')):
+            return
+        state.setdefault('facts', {})[group_letter] = facts
+        save_state(state)
+        from commands.team_pipeline import update_group_announcement
+        await update_group_announcement(group_letter)
+    except Exception as e:
+        logger.error(f"[Labs] {group_letter}조 공지의 대회 정보 갱신 실패: {e}", exc_info=True)
+
+
 async def post_backup(client: discord.Client, group_letter: str, finished_only: bool = True, last: bool = False) -> bool:
     """그 조의 게임 ID를 Labs 기록에 한 번만 남김. finished_only면 계획한 라운드를 다 치른 뒤에만"""
     state = load_state()
@@ -161,6 +207,8 @@ async def post_backup(client: discord.Client, group_letter: str, finished_only: 
     replays = [r for r in (board or {}).get('replays') or [] if isinstance(r, dict) and r.get('gameId')]
     if not board:
         return False
+    if finished_only:
+        await update_notice(client.get_guild(settings.GUILD_ID), group_letter, board)
     if not replays:
         if last:
             # 다음 대회를 만들기 직전까지 치른 판이 없어 보낼 게임 ID가 없음

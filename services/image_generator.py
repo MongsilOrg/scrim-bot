@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
-from typing import List, Optional
+from typing import List, NamedTuple, Optional
 
 from services.notion_api import get_server_info
 
@@ -18,6 +18,7 @@ from config.settings import settings
 logger = get_logger('image_generator')
 
 TOURNAMENT_COLOR = '#FB9206'
+PLAYERS_LINE_WIDTH = 45
 
 if platform.system() == 'Windows':
     _WKHTML_FALLBACKS = (r'C:\Program Files\wkhtmltopdf\bin\wkhtmltoimage.exe',)
@@ -30,12 +31,19 @@ WKHTML_PATH = shutil.which('wkhtmltoimage') or next(
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'templates')
 
-# 서버 OS 에 한글 폰트가 없어도 같은 글꼴로 그리도록 저장소의 폰트 파일을 직접 지정
-_FONT_PATH = Path(__file__).resolve().parent.parent / 'assets' / 'NanumGothic.ttf'
-_FONT_FACE_STYLE = (
-    "<style>@font-face { font-family: 'NanumGothic'; "
-    f"src: url('{_FONT_PATH.as_uri()}') format('truetype'); }}</style>"
-)
+# 서버 OS 에 한글 폰트가 없어도 같은 글꼴로 그리도록 저장소의 폰트 파일을 직접 지정.
+# wkhtmltoimage는 한 이름에 굵기를 나눠 두면 굵은 글자를 고르지 못해 이름을 따로 둠
+_FONTS = {
+    'Pretendard': 'Pretendard-Medium.otf',
+    'PretendardBold': 'Pretendard-Bold.otf',
+    'PretendardExtraBold': 'Pretendard-ExtraBold.otf',
+    'NanumGothic': 'NanumGothic.ttf',
+}
+_ASSETS = Path(__file__).resolve().parent.parent / 'assets'
+_FONT_FACE_STYLE = '<style>' + ''.join(
+    f"@font-face {{ font-family: '{family}'; src: url('{(_ASSETS / file).as_uri()}'); }}"
+    for family, file in _FONTS.items()
+) + '</style>'
 
 def _load_template(name: str) -> str:
     path = os.path.join(TEMPLATES_DIR, name)
@@ -51,8 +59,8 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
         config = imgkit.config(wkhtmltoimage=WKHTML_PATH)
 
         options = {
-            # 디스코드 PC는 이미지를 550x350 안으로 줄여 그림. 그 두 배로 그려 8팀이 글자 크기 그대로 들어감
-            'width': 1100,
+            # 디스코드 PC는 이미지를 550x350 안으로 줄여, 폭 1440에서 높이 916까지는 폭이 줄지 않음
+            'width': 1440,
             # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
             'quality': 75,
             'format': 'png',
@@ -75,6 +83,22 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
     except Exception as e:
         logger.error(f"[이미지생성] HTML 이미지 변환 실패: {e}", exc_info=True)
         return None
+
+
+class ImageHeader(NamedTuple):
+    title: str
+    info: str = ''
+    weather: str = ''
+
+
+def _esc(s: str) -> str:
+    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def _is_long(names: list) -> bool:
+    """본문 크기로는 선수 칸 한 줄에 들어가지 않는 명단. 한글은 영문과 숫자의 1.6배 폭"""
+    text = ', '.join(names)
+    return sum(1.6 if ord(c) > 0x2E7F else 1 for c in text) > PLAYERS_LINE_WIDTH
 
 
 class ImageGenerator:
@@ -107,19 +131,14 @@ class ImageGenerator:
         return verified + [(n, d) for n, d in teams_data.items() if n in unverified_teams]
 
     @staticmethod
-    async def generate_mmr_image_async(teams_data: dict, *, sort_by_mmr: bool = True,
-                                       unverified_teams: set = None, server_info: dict = None,
-                                       marks: dict = None, first_rank: int = 1) -> Optional[BytesIO]:
-        return await asyncio.to_thread(
-            ImageGenerator.generate_mmr_image, teams_data,
-            sort_by_mmr=sort_by_mmr, unverified_teams=unverified_teams, server_info=server_info, marks=marks,
-            first_rank=first_rank,
-        )
+    async def generate_mmr_image_async(teams_data: dict, **options) -> Optional[BytesIO]:
+        return await asyncio.to_thread(ImageGenerator.generate_mmr_image, teams_data, **options)
 
     @staticmethod
     def generate_mmr_image(teams_data: dict, *, sort_by_mmr: bool = True,
                            unverified_teams: set = None, server_info: dict = None,
-                           marks: dict = None, first_rank: int = 1) -> Optional[BytesIO]:
+                           marks: dict = None, first_rank: int = 1,
+                           header: Optional[ImageHeader] = None) -> Optional[BytesIO]:
         try:
             if unverified_teams is None:
                 unverified_teams = set()
@@ -131,6 +150,7 @@ class ImageGenerator:
 
             html_str = ImageGenerator._create_mmr_html_template(
                 ordered_teams, unverified_teams, server_info=server_info, marks=marks, first_rank=first_rank,
+                header=header,
             )
             return _render_html_to_image(html_str)
 
@@ -140,13 +160,14 @@ class ImageGenerator:
 
     @staticmethod
     def _create_mmr_html_template(sorted_teams: list, unverified_teams: set = None,
-                                  server_info: dict = None, marks: dict = None, first_rank: int = 1) -> str:
+                                  server_info: dict = None, marks: dict = None, first_rank: int = 1,
+                                  header: Optional[ImageHeader] = None) -> str:
         if server_info is None:
             server_info = get_server_info()
         is_tournament = server_info['is_tournament']
         num_teams = len(sorted_teams)
 
-        accent_color = TOURNAMENT_COLOR if is_tournament else '#4a9eff'
+        accent_color = TOURNAMENT_COLOR if is_tournament else '#5aaeff'
 
         if unverified_teams is None:
             unverified_teams = set()
@@ -169,9 +190,17 @@ class ImageGenerator:
             else:
                 body_html += row_html
 
+        head_html = ''
+        if header:
+            head_html = f'<div class="title">{_esc(header.title)}</div>'
+            if header.info or header.weather:
+                head_html += (f'<table class="info"><tr><td>{_esc(header.info)}</td>'
+                              f'<td class="weather">{_esc(header.weather)}</td></tr></table>')
+
         template = _load_template('mmr_table.html')
         return template.format(
             accent_color=accent_color,
+            head_html=head_html,
             body_html=body_html,
         )
 
@@ -185,15 +214,10 @@ class ImageGenerator:
         is_seed = getattr(team_data, 'is_seed', False)
         seed_name = getattr(team_data, 'seed_name', None)
 
-        row_class = ' row-unverified' if is_unverified else ''
-
-        def _esc(s: str) -> str:
-            return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-
-        team_main = f'<span class="team">{_esc(team_name)}</span>'
+        team_main = f'<div class="team">{_esc(team_name)}</div>'
         if is_seed:
             seed_label = f'시드 {_esc(seed_name)}' if seed_name else '시드'
-            team_sub = f' <span class="seed">{seed_label}</span>'
+            team_sub = f'<div class="seed">{seed_label}</div>'
         else:
             team_sub = ''
 
@@ -208,20 +232,19 @@ class ImageGenerator:
         sep = '<span class="separator">,</span> '
         player_cells = [_esc(p) for p in players if p not in subs] + [_esc(p) for p in out]
         player_cells += _joined([p for p in players if p in subs])
+        long_class = ' long' if _is_long(players + out) else ''
         players_text = sep.join(player_cells) if player_cells else '-'
         members_sub = ''
         if staff or new_staff:
             staff_text = ', '.join([_esc(s) for s in staff] + _joined(new_staff))
-            members_sub = f' <span class="staff">{staff_text}</span>'
+            members_sub = f'<div class="staff">{staff_text}</div>'
 
-        mmr_display = '<td class="mmr-unverified">점검</td>' if is_unverified else f'<td class="mmr-value">{mmr:.2f}</td>'
+        mmr_display = '<td class="mmr mmr-unverified">점검</td>' if is_unverified else f'<td class="mmr mmr-value">{mmr:.2f}</td>'
 
-        return f"""<tr class="row{row_class}">
+        return f"""<tr class="row">
     <td class="rank">{rank}</td>
-    <td>
-        <div>{team_main}{team_sub}</div>
-        <div class="members">{players_text}{members_sub}</div>
-    </td>
+    <td class="name">{team_main}{team_sub}</td>
+    <td><div class="players{long_class}">{players_text}</div>{members_sub}</td>
     {mmr_display}
 </tr>
 """

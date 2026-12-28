@@ -8,7 +8,7 @@ from config.logging_config import get_logger, log_once
 from config.settings import settings
 from services.bser_api import BSERAPIClient
 from services import labs_ops
-from services.image_generator import ImageGenerator
+from services.image_generator import ImageGenerator, ImageHeader
 from utils.helpers import normalize_player_list
 from utils.validators import PLAYER_MAX, PLAYER_MIN, normalize_nickname_for_comparison
 
@@ -32,18 +32,21 @@ class TeamProcessor:
     async def generate_group_image(
         self, group_letter: str, group_teams: dict,
         *, sort_by_mmr: bool = True, refresh: bool = False, marks: Optional[dict] = None,
+        header: Optional[ImageHeader] = None,
     ) -> Optional[BytesIO]:
         try:
-            cache_key = f"{group_letter}:{'mmr' if sort_by_mmr else 'num'}"
+            cache_key = f"{group_letter}:{'mmr' if sort_by_mmr else 'num'}:{header}"
             if refresh:
-                self.group_image_cache.pop(f"{group_letter}:mmr", None)
-                self.group_image_cache.pop(f"{group_letter}:num", None)
+                for key in [k for k in self.group_image_cache if k.startswith(f"{group_letter}:")]:
+                    del self.group_image_cache[key]
 
             img_data = self.group_image_cache.get(cache_key)
             if img_data is not None:
                 return BytesIO(img_data)
 
-            img_io = await ImageGenerator.generate_mmr_image_async(group_teams, sort_by_mmr=sort_by_mmr, marks=marks)
+            img_io = await ImageGenerator.generate_mmr_image_async(
+                group_teams, sort_by_mmr=sort_by_mmr, marks=marks, header=header,
+            )
             if img_io:
                 self.group_image_cache[cache_key] = img_io.getvalue()
                 img_io.seek(0)
