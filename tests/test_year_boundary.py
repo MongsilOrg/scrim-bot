@@ -126,13 +126,14 @@ class DashboardAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_rest_day_checks_next_year(self):
         now = _at(2026, 12, 31, 22, 30)
-        tdm = MagicMock(scrim_month=1, scrim_day=1, teams={}, dashboard_message_id=5)
+        tdm = MagicMock(scrim_month=1, scrim_day=1, teams={}, dashboard_message_id=5, mmr_message_id=None)
         tdm.registration_phase.return_value = 'open'
         rest_day = AsyncMock(return_value={'is_rest_day': True})
         with patch.object(scrim, 'BotManager') as manager, \
                 patch.object(scrim, 'get_current_kst_time', return_value=now), \
                 patch.object(scrim, 'get_next_scrim_date', return_value=get_next_scrim_date(now)), \
                 patch.object(scrim, 'get_rest_day_info', new=rest_day), \
+                patch.object(scrim, 'get_server_info', return_value={'operate': '', 'is_tournament': False}), \
                 patch.object(scrim, 'TeamInputView') as view, \
                 patch.object(scrim, 'upsert_persistent_message', new=AsyncMock(return_value=5)):
             manager.get_instance.return_value.get_team_data_manager.return_value = tdm
@@ -143,11 +144,12 @@ class DashboardAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
     async def test_title_weekday_follows_saved_date(self):
         """22시 전환이 늦어 저장된 날짜가 어제여도 제목의 날짜와 요일은 같은 날"""
         now = _at(2026, 12, 31, 22, 30)
-        tdm = MagicMock(scrim_month=12, scrim_day=31, teams={}, dashboard_message_id=5)
+        tdm = MagicMock(scrim_month=12, scrim_day=31, teams={}, dashboard_message_id=5, mmr_message_id=None)
         with patch.object(scrim, 'BotManager') as manager, \
                 patch.object(scrim, 'get_current_kst_time', return_value=now), \
                 patch.object(scrim, 'get_next_scrim_date', return_value=get_next_scrim_date(now)), \
                 patch.object(scrim, 'get_rest_day_info', new=AsyncMock(return_value={'is_rest_day': False})), \
+                patch.object(scrim, 'get_server_info', return_value={'operate': '', 'is_tournament': False}), \
                 patch.object(scrim, 'TeamInputView') as view, \
                 patch.object(scrim, 'upsert_persistent_message', new=AsyncMock(return_value=5)):
             manager.get_instance.return_value.get_team_data_manager.return_value = tdm

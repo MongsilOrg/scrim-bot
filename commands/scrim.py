@@ -1,10 +1,11 @@
 import asyncio
+from io import BytesIO
 
 import discord
 
 from bot.client import ScrimBot
 from bot.manager import BotManager
-from commands.ui.views import TeamInputView
+from commands.ui.views import MMR_IMAGE_FILENAME, TeamInputView
 from config.logging_config import get_logger
 from config.settings import settings
 from models.scrim_orchestrator import (
@@ -14,8 +15,10 @@ from models.scrim_orchestrator import (
 )
 from models.team_data_manager import WEEKDAY_NAMES, set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
+from services.image_generator import ImageGenerator, mmr_label
+from services.notion_api import get_server_info
 from utils.helpers import get_current_kst_time, get_next_scrim_date, resolve_scrim_date
-from utils.layout_helpers import DISCORD_ERRORS, is_temporary, upsert_persistent_message
+from utils.layout_helpers import DISCORD_ERRORS, inline_code, is_temporary, upsert_persistent_message
 
 logger = get_logger('scrim')
 
@@ -27,6 +30,9 @@ _daily_reset_task: asyncio.Task | None = None
 DASHBOARD_REFRESH_DELAY_SECONDS = 5
 # 디스코드가 일시적으로 실패했을 때 다시 시도하는 간격
 DASHBOARD_RETRY_SECONDS = 60
+# 이미지 생성이 끝나지 않아 신청 화면의 갱신이 멈추는 일을 막음
+IMAGE_TIMEOUT_SECONDS = 20
+IMAGE_RETRY_SECONDS = 300
 _dashboard_refresh_task: asyncio.Task | None = None
 _dashboard_refresh_at = 0.0
 _dashboard_lock = asyncio.Lock()
@@ -53,6 +59,10 @@ async def _debounced_dashboard_refresh(delay: float) -> None:
     await asyncio.sleep(delay)
     # 편집 중에 받은 요청은 다음 편집에서 처리
     _dashboard_refresh_task = None
+    if _dashboard_lock.locked():
+        # 기다리는 편집이 쌓이지 않게 앞선 편집이 끝난 뒤 한 번만 처리
+        request_dashboard_refresh()
+        return
 
     bot_manager = BotManager.get_instance()
     team_data_manager = bot_manager.get_team_data_manager()
@@ -74,11 +84,64 @@ async def _refresh_scrim_dashboard(channel: discord.TextChannel) -> None:
     async with _dashboard_lock:
         try:
             await _edit_scrim_dashboard(channel)
-        except DISCORD_ERRORS as e:
+        except BaseException as e:
+            BotManager.get_instance().get_team_data_manager()._mmr_dirty = True
+            if not isinstance(e, DISCORD_ERRORS):
+                raise
             # 22시 전환 중 실패하면 신청 버튼이 비활성인 전날 화면이 그대로 남음
             if not isinstance(e, discord.HTTPException) or is_temporary(e):
                 _schedule_dashboard_refresh(DASHBOARD_RETRY_SECONDS)
             raise
+
+
+async def _render_team_image(team_data_manager, teams: dict, info: dict) -> bytes | None:
+    try:
+        BotManager.get_instance().get_team_processor().ensure_seeds_marked(teams)
+    except Exception as e:
+        logger.warning(f"[스크림] 시드 표시 실패, 갱신은 계속함: {e}")
+    try:
+        image = await asyncio.wait_for(
+            ImageGenerator.generate_mmr_image_async(
+                teams, unverified_teams=set(team_data_manager.unverified_teams), server_info=info,
+            ),
+            IMAGE_TIMEOUT_SECONDS,
+        )
+    except TimeoutError:
+        logger.error(f"[스크림] 팀 MMR 이미지 생성이 {IMAGE_TIMEOUT_SECONDS}초 안에 끝나지 않음")
+        return None
+    return image.getvalue() if image else None
+
+
+def _mmr_status(team_data_manager) -> str:
+    updated = team_data_manager._last_success_time
+    parts = [f"마지막 갱신 `{updated}`"] if updated else []
+    if team_data_manager.is_maintenance:
+        parts.append("서버 점검 중")
+    status = ", ".join(parts) or "MMR을 확인하고 있습니다."
+    if team_data_manager.mmr_fail_count and not team_data_manager.is_maintenance:
+        status += f"\n{team_data_manager.mmr_fail_count}개 팀 MMR 갱신 실패"
+    return status
+
+
+def _mmr_text(teams: dict, unverified_teams: set) -> str:
+    return "\n".join(
+        f"{rank}. {inline_code(name)} {mmr_label(team, name in unverified_teams)}"
+        for rank, (name, team) in enumerate(ImageGenerator._sort_teams(teams, unverified_teams), 1)
+    )
+
+
+async def _delete_old_mmr_message(channel: discord.TextChannel, team_data_manager) -> None:
+    if not team_data_manager.mmr_message_id:
+        return
+    try:
+        await channel.get_partial_message(team_data_manager.mmr_message_id).delete()
+    except discord.NotFound:
+        pass
+    except DISCORD_ERRORS as e:
+        logger.warning(f"[스크림] 이전 팀 MMR 메시지 삭제 실패, 다음 갱신 때 다시 시도: {e}")
+        return
+    team_data_manager.mmr_message_id = None
+    team_data_manager.save_backup()
 
 
 async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
@@ -91,19 +154,34 @@ async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
     scrim_date = resolve_scrim_date(scrim_month, scrim_day, get_current_kst_time().date())
     scrim_is_rest_day = bool(scrim_date) and (await get_rest_day_info(scrim_date))["is_rest_day"]
 
+    info = await asyncio.to_thread(get_server_info)
+    # 이미지를 그리는 동안 바뀐 팀은 다음 갱신에서 처리하도록 표시를 먼저 지움
+    team_data_manager._mmr_dirty = False
+    teams = dict(team_data_manager.teams)
+    image = await _render_team_image(team_data_manager, teams, info) if teams else None
+    if teams and not image:
+        _schedule_dashboard_refresh(IMAGE_RETRY_SECONDS)
+
     view = TeamInputView(
         scrim_day=scrim_day,
         scrim_month=scrim_month,
         scrim_weekday=WEEKDAY_NAMES[scrim_date.weekday()] if scrim_date else date_info['weekday_name'],
         is_rest_day=scrim_is_rest_day,
         phase=team_data_manager.registration_phase(),
-        team_count=len(team_data_manager.teams),
+        team_count=len(teams),
+        operate=info['operate'],
+        mmr_status=_mmr_status(team_data_manager) if teams else "",
+        mmr_text=_mmr_text(teams, team_data_manager.unverified_teams) if teams and not image else "",
     )
 
-    new_id = await upsert_persistent_message(channel, team_data_manager.dashboard_message_id, view)
+    new_id = await upsert_persistent_message(
+        channel, team_data_manager.dashboard_message_id, view,
+        lambda: [discord.File(BytesIO(image), filename=MMR_IMAGE_FILENAME)] if image else [],
+    )
     if new_id != team_data_manager.dashboard_message_id:
         team_data_manager.dashboard_message_id = new_id
         team_data_manager.save_backup()
+    await _delete_old_mmr_message(channel, team_data_manager)
 
 
 async def _sync_scrim_dashboard(client: ScrimBot) -> None:
@@ -124,13 +202,6 @@ async def _sync_scrim_dashboard(client: ScrimBot) -> None:
         return
 
     await _refresh_scrim_dashboard(channel)
-
-    if not team_data_manager.is_team_assignment_started and team_data_manager.teams:
-        try:
-            await team_data_manager.update_mmr_message(channel)
-            logger.info("[스크림] MMR 메시지 재생성 완료")
-        except Exception as e:
-            logger.error(f"[스크림] MMR 메시지 재생성 실패: {e}", exc_info=True)
 
 
 async def setup_scrim_dashboard(client: ScrimBot) -> None:

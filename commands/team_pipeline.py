@@ -202,20 +202,17 @@ def forget_failed_input(user_id: str) -> None:
     _failed_inputs.pop(user_id, None)
 
 
-def schedule_mmr_refresh(team_data_manager: "TeamDataManager", channel) -> None:
-    team_data_manager.spawn_task(_update_mmr_background(team_data_manager, channel))
+def schedule_mmr_refresh(team_data_manager: "TeamDataManager") -> None:
+    team_data_manager.spawn_task(_update_mmr_background(team_data_manager))
 
 
-async def _update_mmr_background(team_data_manager: "TeamDataManager", channel) -> None:
+async def _update_mmr_background(team_data_manager: "TeamDataManager") -> None:
     try:
         await team_data_manager.update_all_team_mmr()
     except Exception as e:
         logger.error(f"[팀파이프라인] 팀 MMR 갱신 실패: {e}", exc_info=True)
-
-    try:
-        await team_data_manager.update_mmr_message(channel)
-    except Exception as e:
-        logger.error(f"[팀파이프라인] MMR 메시지 업데이트 실패: {e}", exc_info=True)
+    if team_data_manager._mmr_dirty:
+        team_data_manager.request_dashboard_refresh()
 
 
 async def _ask_accounts(
@@ -387,7 +384,7 @@ async def process_team_registration(
             )
         await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
 
-        schedule_mmr_refresh(team_data_manager, interaction.channel)
+        schedule_mmr_refresh(team_data_manager)
 
     except Exception as e:
         await _handle_pipeline_exception(
@@ -538,8 +535,6 @@ async def process_team_edit(
                 await update_group_announcement(group_letter)
                 if swapped:
                     await _announce_team_swap(group_letter, original_team_name, new_team_name)
-        else:
-            await _update_mmr_message_for_individual_team(team_data_manager)
 
     except Exception as e:
         await _handle_pipeline_exception(
@@ -982,14 +977,3 @@ async def apply_roster_warnings(
     except Exception as e:
         logger.error(f"[로스터주의] {kind} 부여 처리 실패: {e}", exc_info=True)
         return f"{kind}를 부여하지 못했습니다.\n제재 부여 메뉴로 따로 부여해주세요."
-
-
-async def _update_mmr_message_for_individual_team(team_data_manager: "TeamDataManager") -> None:
-    try:
-        channel = team_data_manager.resolve_mmr_channel()
-        if channel:
-            await team_data_manager.update_mmr_message(channel)
-        else:
-            logger.warning("[팀수정] MMR 채널을 찾지 못해 업데이트 건너뜀")
-    except Exception as e:
-        logger.error(f"[팀수정] 개별 팀 수정 후 MMR 메시지 업데이트 실패: {e}", exc_info=True)

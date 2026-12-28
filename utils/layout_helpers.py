@@ -177,6 +177,7 @@ async def upsert_persistent_message(
 ) -> int:
     """일시적인 실패는 그대로 올림. 이때 새로 게시하면 상시 메시지가 둘로 남음.
     전송이 끝난 File은 다시 쓸 수 없어 files는 부를 때마다 새로 만듦"""
+    rejected = None
     if message_id:
         message = channel.get_partial_message(message_id)
         try:
@@ -188,14 +189,18 @@ async def upsert_persistent_message(
             if is_temporary(e):
                 raise
             logger.warning(f"[레이아웃] 상시 메시지 편집 실패 - 재생성: {e}")
-            try:
-                await message.delete()
-            except discord.NotFound:
-                pass
-            except DISCORD_ERRORS as e:
-                logger.warning(f"[레이아웃] 기존 상시 메시지 삭제 실패: {e}")
+            rejected = message
 
-    return (await channel.send(view=view, files=files())).id
+    new_id = (await channel.send(view=view, files=files())).id
+    # 먼저 삭제하면 전송까지 실패했을 때 버튼이 있는 메시지가 하나도 남지 않음
+    if rejected:
+        try:
+            await rejected.delete()
+        except discord.NotFound:
+            pass
+        except DISCORD_ERRORS as e:
+            logger.warning(f"[레이아웃] 기존 상시 메시지 삭제 실패: {e}")
+    return new_id
 
 
 _button_cooldowns: dict = {}

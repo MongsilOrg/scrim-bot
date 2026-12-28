@@ -110,7 +110,6 @@ class AssignmentHarness(unittest.IsolatedAsyncioTestCase):
             name = f"팀{i:02d}"
             mgr.teams[name] = TeamData(name=name, players=[f"p{i}"], user_id=str(i), mmr=1000 + i)
         mgr.update_all_team_mmr = AsyncMock(return_value=(team_count, 0))
-        mgr.resolve_mmr_channel = MagicMock(return_value=None)
         mgr.mmr_update_loop = AsyncMock()
         return mgr
 

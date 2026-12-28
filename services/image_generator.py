@@ -18,8 +18,26 @@ from config.settings import settings
 logger = get_logger('image_generator')
 
 TOURNAMENT_COLOR = '#FB9206'
-PLAYERS_LINE_WIDTH = 45
 SCHEDULE_NAME_WIDTH = 13
+
+# 디스코드 PC는 컴포넌트 메시지의 이미지 한 장을 600x350 안으로 줄이고, 컨테이너 여백을 빼면 폭은 약 564.
+# 폭 1440으로 그린 이미지는 높이 890까지 글자가 더 작아지지 않음
+IMAGE_WIDTH = 1440
+IMAGE_HEIGHT = 890
+SIDE = 40
+
+# 팀 표의 글자 크기. TEAM_FONT만 px이고 나머지는 mmr_table.html의 em 값과 같음
+TEAM_FONT = 34
+PEOPLE_EM = 0.9
+SUB_EM = 0.76
+LINE_EM = 1.12
+RANK_EM = 1.7
+MMR_EM = 2.8
+COLUMN_GAP_EM = 1.3
+ROW_PADDING_EM = 0.6
+CARD_PADDING_EM = 0.32
+NAME_WIDTH = 390
+STAFF_LABEL = '스태프 '
 
 if platform.system() == 'Windows':
     _WKHTML_FALLBACKS = (r'C:\Program Files\wkhtmltopdf\bin\wkhtmltoimage.exe',)
@@ -60,8 +78,7 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
         config = imgkit.config(wkhtmltoimage=WKHTML_PATH)
 
         options = {
-            # 디스코드 PC는 이미지를 550x350 안으로 줄여, 폭 1440에서 높이 916까지는 폭이 줄지 않음
-            'width': 1440,
+            'width': IMAGE_WIDTH,
             # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
             'quality': 75,
             'format': 'png',
@@ -101,9 +118,153 @@ def _width(text: str) -> float:
     return sum(1.6 if ord(c) > 0x2E7F else 1 for c in text)
 
 
-def _is_long(names: list) -> bool:
-    """본문 크기로는 선수 칸 한 줄에 들어가지 않는 명단"""
-    return _width(', '.join(names)) > PLAYERS_LINE_WIDTH
+# Pretendard-Medium.otf에서 잰 영문과 기호의 폭. 표에 없는 글자는 0.6
+_LATIN_WIDTHS = {c: width for width, chars in {
+    0.25: "' !,.:;Iijl", 0.33: '|()/[]\\frt{}', 0.45: '"-1^_`*?Jsxz', 0.55: 'FLacehknouvy',
+    0.66: '+4<=>AKVXY~', 0.7: 'CDGHNUOQ', 0.8: 'w', 0.9: 'Mm%@W',
+}.items() for c in chars}
+
+
+def _em(text: str) -> float:
+    """프리텐다드로 쓴 글자 폭을 글자 크기의 배수로 어림"""
+    return sum(
+        0.87 if '가' <= c <= '힣' else 1 if ord(c) > 0x2E7F else _LATIN_WIDTHS.get(c, 0.6)
+        for c in text
+    )
+
+
+def _lines(widths: list, limit: float) -> int:
+    """나누지 않는 조각을 순서대로 놓을 때 필요한 줄 수"""
+    count, used = 1, 0.0
+    for width in widths:
+        # 줄 끝에 오는 쉼표 뒤 공백은 폭에 들지 않음
+        if used and used + width - 0.2 > limit:
+            count, used = count + 1, 0.0
+        used += width
+    return count
+
+
+def mmr_label(team, unverified: bool) -> str:
+    return '점검' if unverified else f'{team.mmr:.0f}' if team.mmr > 0 else '미확인'
+
+
+def _digits(text: str) -> str:
+    """wkhtmltoimage가 tabular-nums를 지원하지 않아 숫자마다 같은 폭을 지정"""
+    return ''.join(f'<span class="digit">{c}</span>' for c in text)
+
+
+class _TeamText(NamedTuple):
+    """표의 한 팀. people과 staff는 (이름, 대타 여부)"""
+    rank: int
+    name: str
+    seed: str
+    people: list
+    staff: list
+    mmr: str
+
+
+def _name_width(teams: list, scale: float) -> float:
+    """팀 열의 폭. 팀 이름이 짧은 날에는 줄여 선수 열에 남김"""
+    widest = max((max(_em(t.name), _em(t.seed) * SUB_EM) for t in teams), default=0)
+    return min(max(widest * 1.06 + 0.9, 6), 13) * TEAM_FONT * scale
+
+
+def _chunks(names: list, size: float, label: str = '') -> list:
+    """줄을 나누지 않는 이름별 폭. 마지막 이름에는 쉼표가 없음"""
+    texts = [name + ', ' for name, _ in names[:-1]] + [name for name, _ in names[-1:]]
+    return [_em((label if i == 0 else '') + text) * size for i, text in enumerate(texts)]
+
+
+def _card_lines(team: _TeamText, width: float) -> tuple:
+    """팀 이름과 선수가 각각 차지하는 줄 수. width는 팀 글자 크기의 배수"""
+    top = _lines([_em(team.name) * 1.05 + 0.6, _em(team.seed) * SUB_EM], width - RANK_EM - MMR_EM)
+    people = _chunks(team.people, PEOPLE_EM)
+    staff = _chunks(team.staff, SUB_EM, STAFF_LABEL)
+    if staff and people:
+        people[-1] += 0.6
+    return top, _lines(people + staff, width - RANK_EM)
+
+
+def _layout_height(teams: list, columns: int, scale: float) -> float:
+    font = TEAM_FONT * scale
+    if columns == 1:
+        people_width = (IMAGE_WIDTH - 2 * SIDE - _name_width(teams, scale)) / font - RANK_EM - MMR_EM - 0.8
+        total = 1.7
+        for t in teams:
+            left = LINE_EM * (1 + SUB_EM * bool(t.seed))
+            right = LINE_EM * PEOPLE_EM * _lines(_chunks(t.people, PEOPLE_EM), people_width)
+            total += max(left, right + LINE_EM * SUB_EM * bool(t.staff)) + ROW_PADDING_EM
+        return total * font + 14
+    width = ((IMAGE_WIDTH - 2 * SIDE) / font - COLUMN_GAP_EM * (columns - 1)) / columns
+    total = 0.0
+    for row in _card_rows(teams, columns):
+        lines = [_card_lines(t, width) for t in row if t]
+        total += max(LINE_EM * (top + people * PEOPLE_EM) for top, people in lines) + CARD_PADDING_EM
+    return total * font + 20
+
+
+def _choose_layout(teams: list) -> tuple:
+    """(단 수, 글자 배율). 디스코드에서 줄어든 뒤의 글자가 가장 큰 구성이고, 차이가 작으면 단이 적은 쪽"""
+    best = (1, 0.0)
+    for columns in (1, 2, 3, 4):
+        scale = next((s / 100 for s in range(100, 30, -1)
+                      if _layout_height(teams, columns, s / 100) <= IMAGE_HEIGHT), 0.3)
+        if scale > best[1] * 1.08:
+            best = (columns, scale)
+    return best
+
+
+def _card_rows(teams: list, columns: int) -> list:
+    """순위가 한 단의 위에서 아래로 이어지도록 나눈 행"""
+    count = -(-len(teams) // columns)
+    return [[teams[i + c * count] if i + c * count < len(teams) else None for c in range(columns)] for i in range(count)]
+
+
+def _names_html(names: list, label: str = '') -> str:
+    """label은 첫 이름과 다른 줄로 나뉘지 않게 한 조각으로 묶음"""
+    chunks = []
+    for i, (name, joined) in enumerate(names):
+        chunk = f'<span class="{"joined" if joined else "player"}">{_esc(name)}</span>'
+        if i < len(names) - 1:
+            chunk += '<span class="separator">,</span>'
+        chunks.append(f'<span class="chunk">{label if i == 0 else ""}{chunk}</span>')
+    return ' '.join(chunks)
+
+
+def _mmr_html(mmr: str) -> str:
+    return _digits(mmr) if mmr.isdigit() else f'<span class="unknown">{mmr}</span>'
+
+
+def _rows_html(teams: list) -> str:
+    rows = []
+    for t in teams:
+        seed = f'<div class="seed">{_esc(t.seed)}</div>' if t.seed else ''
+        staff = f'<div class="staff">{_names_html(t.staff, STAFF_LABEL)}</div>' if t.staff else ''
+        rows.append(
+            f'<tr class="row"><td class="rank">{t.rank}</td>'
+            f'<td class="name"><div class="team">{_esc(t.name)}</div>{seed}</td>'
+            f'<td class="members"><div class="people">{_names_html(t.people) or "-"}</div>{staff}</td>'
+            f'<td class="mmr">{_mmr_html(t.mmr)}</td></tr>'
+        )
+    return ('<table class="mmr-table"><tr class="columns"><th class="rank"></th><th class="name">팀</th>'
+            '<th class="members">선수</th><th class="mmr">MMR</th></tr>' + ''.join(rows) + '</table>')
+
+
+def _cards_html(teams: list, columns: int) -> str:
+    def card(t: Optional[_TeamText]) -> str:
+        if t is None:
+            return '<td></td>'
+        seed = f' <span class="seed">{_esc(t.seed)}</span>' if t.seed else ''
+        staff = f' <span class="staff">{_names_html(t.staff, STAFF_LABEL)}</span>' if t.staff else ''
+        return (
+            f'<td><div class="card"><div class="rank">{t.rank}</div><div class="mmr">{_mmr_html(t.mmr)}</div>'
+            f'<div class="top"><span class="team">{_esc(t.name)}</span>{seed}</div>'
+            f'<div class="people"><span class="players">{_names_html(t.people) or "-"}</span>{staff}</div></div></td>'
+        )
+
+    gap = '<td class="gap"></td>'
+    rows = ''.join(f'<tr>{gap.join(card(t) for t in row)}</tr>' for row in _card_rows(teams, columns))
+    return f'<table class="cards">{rows}</table>'
 
 
 class ImageGenerator:
@@ -169,7 +330,7 @@ class ImageGenerator:
                            unverified_teams: set = None, server_info: dict = None,
                            marks: dict = None,
                            header: Optional[ImageHeader] = None) -> Optional[BytesIO]:
-        """header가 없으면 신청한 팀 전체의 목록이라 팀이 많아도 한 장에 읽히게 작게 그림"""
+        """header가 없으면 신청한 팀 전체의 목록이라 팀 수에 맞춰 단 수와 글자 크기를 정함"""
         try:
             if unverified_teams is None:
                 unverified_teams = set()
@@ -189,36 +350,28 @@ class ImageGenerator:
             return None
 
     @staticmethod
-    def _create_mmr_html_template(sorted_teams: list, unverified_teams: set = None,
-                                  server_info: dict = None, marks: dict = None,
-                                  header: Optional[ImageHeader] = None) -> str:
+    def _team_texts(ordered_teams: list, unverified_teams: set, marks: Optional[dict]) -> list:
+        """marks는 role_requests.roster_marks의 값. 대타로 빠진 선수는 남기고 들어온 사람만 색을 바꿈."""
+        texts = []
+        for rank, (team_name, team) in enumerate(ordered_teams, 1):
+            mark = (marks or {}).get(team_name) or {}
+            subs = set(mark.get('sub', ()))
+            out = [name for name in mark.get('out', ()) if name not in team.players]
+            people = [(p, False) for p in [*(p for p in team.players if p not in subs), *out]]
+            people += [(p, True) for p in team.players if p in subs]
+            staff = [(name, False) for name in team.staff]
+            staff += [(name, True) for name in mark.get('staff', ()) if name not in team.staff]
+            seed = f"시드 {team.seed_name or ''}".strip() if getattr(team, 'is_seed', False) else ''
+            texts.append(_TeamText(rank, team_name, seed, people, staff, mmr_label(team, team_name in unverified_teams)))
+        return texts
+
+    @staticmethod
+    def _create_mmr_html_template(ordered_teams: list, unverified_teams: set, *, server_info: dict = None,
+                                  marks: dict = None, header: Optional[ImageHeader] = None) -> str:
+        teams = ImageGenerator._team_texts(ordered_teams, unverified_teams, marks)
+        columns, scale = (1, 1.0) if header else _choose_layout(teams)
         if server_info is None:
             server_info = get_server_info()
-        is_tournament = server_info['is_tournament']
-        num_teams = len(sorted_teams)
-
-        accent_color = TOURNAMENT_COLOR if is_tournament else '#5aaeff'
-
-        if unverified_teams is None:
-            unverified_teams = set()
-
-        rows_html = []
-        for idx, (team_name, team_data) in enumerate(sorted_teams):
-            is_unverified = team_name in unverified_teams
-            rows_html.append(ImageGenerator._build_team_row_html(
-                idx + 1, team_name, team_data, is_unverified=is_unverified, marks=(marks or {}).get(team_name),
-            ))
-
-        verified_count = sum(1 for name, _ in sorted_teams if name not in unverified_teams)
-
-        body_html = ''
-        for i, row_html in enumerate(rows_html):
-            if i == verified_count and verified_count > 0 and verified_count < num_teams:
-                body_html += row_html.replace('class="row', 'class="row divider-top', 1)
-            elif i and i % settings.TEAMS_PER_GROUP == 0:
-                body_html += row_html.replace('class="row', 'class="row divider-top', 1)
-            else:
-                body_html += row_html
 
         head_html = ''
         if header:
@@ -227,55 +380,15 @@ class ImageGenerator:
                 head_html += (f'<table class="info"><tr><td>{_esc(header.info)}</td>'
                               f'<td class="weather">{_esc(header.weather)}</td></tr></table>')
 
-        template = _load_template('mmr_table.html')
-        return template.format(
-            accent_color=accent_color,
-            body_class='' if header else 'list',
+        font = TEAM_FONT * scale
+        return _load_template('mmr_table.html').format(
+            accent_color=TOURNAMENT_COLOR if server_info['is_tournament'] else '#5aaeff',
+            font_size=round(font, 1),
+            side=SIDE,
+            rank_width=round(SIDE + RANK_EM * font),
+            mmr_width=round(SIDE + MMR_EM * font),
+            cards_width=IMAGE_WIDTH - 2 * SIDE,
+            name_width=NAME_WIDTH if header else round(_name_width(teams, scale)),
             head_html=head_html,
-            body_html=body_html,
+            body_html=_rows_html(teams) if columns == 1 else _cards_html(teams, columns),
         )
-
-    @staticmethod
-    def _build_team_row_html(rank: int, team_name: str, team_data, *, is_unverified: bool = False,
-                             marks: dict = None) -> str:
-        """marks는 role_requests.roster_marks의 한 팀 값. 대타로 빠진 선수는 남기고 들어온 사람만 색을 바꿈."""
-        mmr = team_data.mmr
-        players = list(team_data.players)
-        staff = list(team_data.staff)
-        is_seed = getattr(team_data, 'is_seed', False)
-        seed_name = getattr(team_data, 'seed_name', None)
-
-        team_main = f'<div class="team">{_esc(team_name)}</div>'
-        if is_seed:
-            seed_label = f'시드 {_esc(seed_name)}' if seed_name else '시드'
-            team_sub = f'<div class="seed">{seed_label}</div>'
-        else:
-            team_sub = ''
-
-        def _names(names: list, css: str = 'player') -> list:
-            return [f'<span class="{css}">{_esc(name)}</span>' for name in names]
-
-        marks = marks or {}
-        subs = set(marks.get('sub', ()))
-        out = [name for name in marks.get('out', ()) if name not in players]
-        new_staff = [name for name in marks.get('staff', ()) if name not in staff]
-
-        sep = '<span class="separator">,</span> '
-        player_cells = _names([p for p in players if p not in subs] + out)
-        player_cells += _names([p for p in players if p in subs], 'joined')
-        long_class = ' long' if _is_long(players + out) else ''
-        players_text = sep.join(player_cells) if player_cells else '-'
-        members_sub = ''
-        if staff or new_staff:
-            staff_text = ', '.join(_names(staff) + _names(new_staff, 'joined'))
-            members_sub = f'<div class="staff">{staff_text}</div>'
-
-        mmr_display = '<td class="mmr mmr-unverified">점검</td>' if is_unverified else f'<td class="mmr mmr-value">{mmr:.2f}</td>'
-
-        return f"""<tr class="row">
-    <td class="rank">{rank}</td>
-    <td class="name">{team_main} {team_sub}</td>
-    <td><div class="players{long_class}">{players_text}</div> {members_sub}</td>
-    {mmr_display}
-</tr>
-"""

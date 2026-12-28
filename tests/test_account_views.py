@@ -68,7 +68,6 @@ class AccountFlowTest(AccountCase):
             mock.patch.object(team_pipeline, 'validate_members_api', mock.AsyncMock(return_value=([], False))),
             mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=7000.0)),
             mock.patch.object(team_pipeline, 'schedule_mmr_refresh'),
-            mock.patch.object(team_pipeline, '_update_mmr_message_for_individual_team', mock.AsyncMock()),
             mock.patch.object(team_pipeline, 'update_group_announcement', mock.AsyncMock()),
             mock.patch.object(role_requests, 'approved_members', return_value=set()),
             mock.patch.object(role_requests, 'sanctioned_out', return_value=set()),

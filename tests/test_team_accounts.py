@@ -103,6 +103,19 @@ class FindTeamTest(AccountCase):
             '팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.\n`알파팀` `늦게` <@4>\n같은 사람인지 확인해주세요.',
         ])
 
+    async def test_restricted_member_is_reported_in_the_same_message(self):
+        await self._apply(players=('가', '나', '늦게'))
+        self.guild.members.append(person(4, '늦게'))
+        self.warnings.is_restricted.side_effect = lambda user_id, *_: (user_id == '4', '2027-01-05')
+
+        self.manager.fill_accounts()
+
+        self.assertEqual(self.alerts, [
+            '팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.\n`알파팀` `늦게` <@4>\n'
+            '명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.\n`알파팀` `늦게` <@4> 1월 5일 화요일까지\n'
+            '같은 사람인지 확인해주세요.',
+        ])
+
     async def test_backup_without_accounts_is_filled_after_restore(self):
         old = {'name': '알파팀', 'players': ['가', '나'], 'staff': ['다'], 'user_id': '1'}
         team, grouped = TeamData.from_dict('알파팀', old), TeamData.from_dict('알파팀', old)

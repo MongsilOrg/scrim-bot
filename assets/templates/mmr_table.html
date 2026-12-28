@@ -10,7 +10,8 @@
     }}
     body {{
         font-family: Pretendard, NanumGothic, sans-serif;
-        font-size: 34px;
+        font-size: {font_size}px;
+        line-height: 1.12;
         background-color: #181a22;
         color: #f7f8fa;
     }}
@@ -19,158 +20,151 @@
         border-collapse: collapse;
         table-layout: fixed;
         font-size: inherit;
+        line-height: inherit;
         color: inherit;
     }}
-    .head {{
-        padding: 0 56px;
-        background-color: #2c303d;
-        color: #c4c6cb;
-        line-height: 1.16;
-    }}
-    .title {{
-        padding-top: 24px;
-        font-weight: 800;
-        font-family: PretendardExtraBold, NanumGothic, sans-serif;
-        font-size: 48px;
-        color: #f7f8fa;
-    }}
-    .info {{
-        margin-top: 5px;
-        font-size: 32px;
-    }}
-    .weather {{
-        width: 420px;
-        text-align: right;
-    }}
-    .mmr-table th {{
-        height: 56px;
-        font-size: 30px;
-        font-weight: normal;
+    td, th {{
         text-align: left;
         vertical-align: middle;
     }}
-    .mmr-table td {{
-        height: 90px;
-        padding-top: 9px;
-        padding-bottom: 9px;
-        border-top: 2px solid #2a2c33;
-        line-height: 1.12;
-        vertical-align: middle;
-        word-break: keep-all;
+    .title {{
+        padding: 24px {side}px 0;
+        background-color: #2c303d;
+        font-weight: 800;
+        font-family: PretendardExtraBold, NanumGothic, sans-serif;
+        font-size: 48px;
     }}
-    .mmr-table tr:first-child td {{
-        border-top: 0;
+    .info {{
+        background-color: #2c303d;
+        color: #c4c6cb;
+        font-size: 32px;
     }}
-    .mmr-table .rank {{
-        width: 66px;
+    .info td {{
+        padding: 5px {side}px 6px;
     }}
-    .mmr-table .name {{
-        width: 390px;
-        padding-right: 24px;
-    }}
-    .mmr-table .mmr {{
-        width: 160px;
+    .info .weather {{
+        width: 460px;
         text-align: right;
     }}
-    .rank, .team, .mmr-value, .mmr-unverified {{
+    .mmr-table {{
+        margin-bottom: 8px;
+    }}
+    .columns {{
+        background-color: #2c303d;
+        color: #c4c6cb;
+    }}
+    .columns th {{
+        height: 1.7em;
+        font-weight: normal;
+    }}
+    .row td {{
+        padding-top: 0.3em;
+        padding-bottom: 0.3em;
+        border-top: 2px solid #2a2c33;
+    }}
+    .mmr-table .rank {{
+        width: {rank_width}px;
+        padding-left: {side}px;
+    }}
+    .mmr-table .name {{
+        width: {name_width}px;
+        padding-right: 0.8em;
+    }}
+    .mmr-table .members {{
+        padding-right: 0.8em;
+    }}
+    .mmr-table .mmr {{
+        width: {mmr_width}px;
+        padding-right: {side}px;
+    }}
+    .cards {{
+        margin: 6px {side}px 10px;
+        width: {cards_width}px;
+    }}
+    .cards td {{
+        border-top: 2px solid #2a2c33;
+        vertical-align: top;
+    }}
+    .cards tr:first-child td, .cards .gap {{
+        border-top: 0;
+    }}
+    .cards .gap {{
+        width: 1.3em;
+    }}
+    .card {{
+        position: relative;
+        padding: 0.16em 0 0.16em 1.7em;
+    }}
+    .card .rank, .card .mmr {{
+        position: absolute;
+        top: 0.16em;
+        left: 0;
+    }}
+    .card .mmr {{
+        left: auto;
+        right: 0;
+        width: 2.6em;
+    }}
+    .card .top {{
+        padding-right: 2.8em;
+    }}
+    .rank, .team, .mmr, .joined {{
         font-weight: 700;
         font-family: PretendardBold, NanumGothic, sans-serif;
     }}
-    .seed {{
-        color: #f0c468;
-        font-size: 26px;
+    .rank {{
+        color: #8b8e98;
     }}
-    .players {{
-        font-size: 31px;
+    .people {{
+        font-size: 0.9em;
     }}
-    .players.long {{
-        font-size: 27px;
-    }}
-    .player, .joined {{
+    .chunk, .seed, .mmr {{
         white-space: nowrap;
     }}
     .separator {{
-        color: #8b8e98;
+        color: #a9acb6;
     }}
     .staff {{
-        color: #b9a3ec;
-        font-size: 26px;
+        color: #c4c6cb;
+    }}
+    .separator {{
+        font-weight: normal;
+        font-family: Pretendard, NanumGothic, sans-serif;
+    }}
+    .seed, div.staff {{
+        font-size: 0.76em;
+    }}
+    .top .team, .players {{
+        margin-right: 0.35em;
+    }}
+    .people .staff {{
+        font-size: 0.84em;
+    }}
+    .seed {{
+        color: #f0c468;
     }}
     .joined {{
         color: #5dd28c;
-        font-weight: 700;
-        font-family: PretendardBold, NanumGothic, sans-serif;
     }}
-    .mmr-value {{
+    .mmr {{
         color: {accent_color};
     }}
-    .mmr-table .divider-top td {{
-        border-top: 3px solid #ff6b6b;
+    .columns .mmr {{
+        color: inherit;
+        font-weight: normal;
+        font-family: inherit;
     }}
-    .mmr-unverified {{
-        color: #ff6b6b;
-    }}
-    .body {{
-        padding: 5px 56px 8px;
-    }}
-    .list {{
-        font-size: 28px;
-    }}
-    .list .head, .list .body {{
-        padding-left: 24px;
-        padding-right: 24px;
-    }}
-    .list .body {{
-        padding-top: 2px;
-        padding-bottom: 4px;
-    }}
-    .list .mmr-table th {{
-        height: 42px;
-        font-size: 24px;
-    }}
-    .list .mmr-table td {{
-        height: 43px;
-        padding-top: 5px;
-        padding-bottom: 5px;
-    }}
-    .list .mmr-table .rank {{
-        width: 46px;
-    }}
-    .list .mmr-table .name {{
-        width: 438px;
-        padding-right: 8px;
-    }}
-    .list .mmr-table .mmr {{
-        width: 118px;
-    }}
-    .list .team, .list .players, .list .staff {{
-        display: inline;
-    }}
-    .list .seed {{
+    .digit {{
         display: inline-block;
+        width: 0.64em;
     }}
-    .list .players, .list .players.long {{
-        font-size: 28px;
-    }}
-    .list .seed, .list .staff {{
-        font-size: 24px;
+    .unknown {{
+        color: #ff6b6b;
     }}
 </style>
 </head>
-<body class="{body_class}">
-<div class="head">
-    {head_html}
-    <table class="mmr-table">
-        <tr>
-            <th class="rank"></th>
-            <th class="name">팀</th>
-            <th>선수</th>
-            <th class="mmr">MMR</th>
-        </tr>
-    </table>
-</div>
-<div class="body">
-    <table class="mmr-table">{body_html}</table>
-</div>
+<body>
+{head_html}
+{body_html}
 </body>
 </html>

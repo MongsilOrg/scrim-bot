@@ -46,6 +46,9 @@ def set_dashboard_refresh_hook(hook: Optional[Callable[[], None]]) -> None:
 WEEKDAY_NAMES = ('월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일')
 
 
+RESTRICTED_NAMES_TEXT = "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다."
+
+
 class TeamDataManager:
     BACKUP_FILE = os.getenv('TEAM_BACKUP_PATH', 'data/teams_backup.json')
 
@@ -59,6 +62,7 @@ class TeamDataManager:
         self.mmr_update_task: Optional[asyncio.Task] = None
         self.last_auto_assignment: Optional[datetime] = None
         self.is_team_assignment_started: bool = False
+        # 신청 메시지와 합치기 전에 올린 팀 MMR 메시지. 대시보드를 고친 뒤 삭제
         self.mmr_message_id: Optional[int] = None
         self.cancel_message_id: Optional[int] = None
         self._pending_tasks: set = set()
@@ -72,6 +76,7 @@ class TeamDataManager:
         self.unverified_teams: set = set()
         self.is_maintenance: bool = False
         self._last_success_time: str = ""
+        self.mmr_fail_count: int = 0
         self._mmr_dirty: bool = True
 
         self._backup = TeamBackup(self)
@@ -128,9 +133,6 @@ class TeamDataManager:
     def resume_labs_link(self) -> None:
         self._orchestrator.resume_labs_link()
 
-    async def update_mmr_message(self, channel: discord.TextChannel, mmr_fail_count: int = 0) -> None:
-        await self._mmr_updater.update_mmr_message(channel, mmr_fail_count)
-
     async def mmr_update_loop(self) -> None:
         await self._mmr_updater.mmr_update_loop()
 
@@ -139,9 +141,6 @@ class TeamDataManager:
 
     def mark_mmr_success(self) -> None:
         self._last_success_time = get_current_kst_time().strftime('%H:%M')
-
-    def resolve_mmr_channel(self) -> Optional[discord.abc.Messageable]:
-        return self.client.get_channel(settings.SCRIM_CHANNEL_ID) if self.client else None
 
     def mark_unverified(self, team_name: str) -> None:
         if team_name in self.unverified_teams:
@@ -168,8 +167,6 @@ class TeamDataManager:
         filled = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped], replace_left=not assigned)
         if filled:
             self.save_backup()
-            for team, name in filled:
-                self.report_restricted(team, [name])
             self._report_filled(filled)
         if filled and assigned:
             self._grant_group_roles(filled)
@@ -182,11 +179,22 @@ class TeamDataManager:
             if key not in self._reported_names:
                 self._reported_names.add(key)
                 lines.append(f"{inline_code(team.name)} {inline_code(name)} <@{team.account(name)}>")
-        # 메시지 하나의 글자 수 제한 4,000자
-        for start in range(0, len(lines), 40):
-            self.spawn_task(alerts.send(self.client, warning_view("\n".join([
-                "팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.", *lines[start:start + 40], "같은 사람인지 확인해주세요.",
-            ]))), keep=True)
+        self._alert_same_person(
+            ("팀을 신청한 뒤에 계정이 연결된 팀원이 있습니다.", lines),
+            (RESTRICTED_NAMES_TEXT, [line for team, name in filled for line in self._restricted_lines(team, [name])]),
+        )
+
+    def _alert_same_person(self, *sections: Tuple[str, List[str]]) -> None:
+        """함께 확인할 내용은 메시지 하나로 보냄. 메시지 하나의 글자 수 제한이 4,000자라 40줄마다 나눔"""
+        rows = [(title, line) for title, lines in sections for line in lines]
+        for start in range(0, len(rows), 40):
+            text = []
+            for title, line in rows[start:start + 40]:
+                if title not in text:
+                    text.append(title)
+                text.append(line)
+            text.append("같은 사람인지 확인해주세요.")
+            self.spawn_task(alerts.send(self.client, warning_view("\n".join(text))), keep=True)
 
     def _grant_group_roles(self, filled: List[Tuple[TeamData, str]]) -> None:
         for index, group in enumerate(self.groups or []):
@@ -197,11 +205,14 @@ class TeamDataManager:
 
     def report_restricted(self, team: TeamData, names: List[str]) -> None:
         """정한 계정이 아니어도 이름이 같은 계정의 참가가 제한되어 있으면 막지 않고 운영진에게 확인을 요청"""
+        self._alert_same_person((RESTRICTED_NAMES_TEXT, self._restricted_lines(team, names)))
+
+    def _restricted_lines(self, team: TeamData, names: List[str]) -> List[str]:
+        lines = []
         try:
             warning_manager = BotManager.get_instance().get_warning_manager()
             now = get_current_kst_time()
             check_time = datetime.combine(effective_scrim_date(now), now.timetz())
-            lines = []
             for match in team_accounts.find_matches(self._guild(), team, names):
                 ids = [str(member.id) for member in match.members]
                 key = (match.key, frozenset(ids))
@@ -215,12 +226,9 @@ class TeamDataManager:
                         lines.append(f"{inline_code(team.name)} {inline_code(match.name)}{who} {format_kr_date(until)}까지")
                         self._reported_names.add(key)
                         break
-            if lines:
-                self.spawn_task(alerts.send(self.client, warning_view("\n".join([
-                    "명단에 참가가 제한된 선수와 이름이 같은 사람이 있습니다.", *lines, "같은 사람인지 확인해주세요.",
-                ]))), keep=True)
         except Exception as e:
-            logger.error(f"[팀데이터] 참가 제한 알림 실패: {e}", exc_info=True)
+            logger.error(f"[팀데이터] 참가 제한 조회 실패: {e}", exc_info=True)
+        return lines
 
     def is_team_account(self, team: TeamData, user_id: str) -> bool:
         return team.user_id == user_id or user_id in team_accounts.account_ids(team)
@@ -261,6 +269,7 @@ class TeamDataManager:
             self.unverified_teams.clear()
             self.is_maintenance = False
             self._last_success_time = ""
+            self.mmr_fail_count = 0
             self._mmr_dirty = True
 
             self.clear_backup()

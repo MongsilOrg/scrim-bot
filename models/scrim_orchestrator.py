@@ -261,9 +261,8 @@ class ScrimOrchestrator:
             if success > 0:
                 team_data_manager.mark_mmr_success()
 
-            channel = team_data_manager.resolve_mmr_channel()
-            if channel:
-                await team_data_manager.update_mmr_message(channel, mmr_fail_count=fail)
+            team_data_manager.mmr_fail_count = fail
+            team_data_manager.request_dashboard_refresh()
         except Exception as e:
             logger.error(f"[조편성] 직전 MMR 갱신 실패, 계속 진행: {e}", exc_info=True)
 
@@ -579,12 +578,6 @@ async def transition_to_next_scrim(channel: discord.TextChannel, refresh_dashboa
         logger.error(f"[스크림] 전환 중 대시보드 갱신 실패: {e}", exc_info=True)
     # 대시보드 메시지 ID 확정 후 백업
     team_data_manager.save_backup()
-
-    if team_data_manager.teams:
-        try:
-            await team_data_manager.update_mmr_message(channel)
-        except Exception as e:
-            logger.error(f"[스크림] MMR 메시지 생성 실패: {e}", exc_info=True)
 
     logger.info(f"[스크림] 다음 스크림 전환 완료 - {date_info['month']}/{date_info['day']} {date_info['weekday_name']}")
 

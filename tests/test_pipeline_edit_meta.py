@@ -1,33 +1,6 @@
 import unittest
 from unittest import mock
 
-from commands.team_pipeline import _update_mmr_message_for_individual_team
-
-
-class MmrChannelAfterEditTest(unittest.IsolatedAsyncioTestCase):
-    async def test_uses_resolved_channel(self):
-        mgr = mock.Mock()
-        channel = object()
-        mgr.resolve_mmr_channel.return_value = channel
-        mgr.update_mmr_message = mock.AsyncMock()
-
-        await _update_mmr_message_for_individual_team(mgr)
-
-        mgr.update_mmr_message.assert_awaited_once_with(channel)
-
-    async def test_skips_when_no_channel(self):
-        mgr = mock.Mock()
-        mgr.resolve_mmr_channel.return_value = None
-        mgr.update_mmr_message = mock.AsyncMock()
-
-        await _update_mmr_message_for_individual_team(mgr)
-
-        mgr.update_mmr_message.assert_not_awaited()
-
-
-if __name__ == '__main__':
-    unittest.main()
-
 
 class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
     async def test_created_at_kept_and_updated_at_kst(self):
@@ -56,7 +29,6 @@ class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(team_pipeline, '_fetch_team_mmr_or', mock.AsyncMock(return_value=0.0)), \
                 mock.patch.object(team_pipeline.user_team_cache, 'save'), \
                 mock.patch.object(team_pipeline, '_send_edit_result', mock.AsyncMock()), \
-                mock.patch.object(team_pipeline, '_update_mmr_message_for_individual_team', mock.AsyncMock()), \
                 mock.patch.object(team_pipeline, 'get_current_kst_time', return_value=now):
             bm.get_instance.return_value = bot
             await team_pipeline.process_team_edit(
@@ -73,3 +45,7 @@ class EditKeepsCreatedAtTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.created_at, created)
         self.assertEqual(saved.updated_at, now)
         self.assertEqual(saved.user_id, '1')
+
+
+if __name__ == '__main__':
+    unittest.main()

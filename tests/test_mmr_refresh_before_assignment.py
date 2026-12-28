@@ -6,8 +6,7 @@ from models.scrim_orchestrator import ScrimOrchestrator
 
 # TeamDataManager에 실제로 있는 이름만, 호출부의 except가 AttributeError를 삼킴
 MANAGER_ATTRS = [
-    'teams', 'update_all_team_mmr', 'update_mmr_message',
-    'resolve_mmr_channel', 'mark_mmr_success',
+    'teams', 'update_all_team_mmr', 'request_dashboard_refresh', 'mark_mmr_success', 'mmr_fail_count',
 ]
 
 
@@ -16,8 +15,6 @@ class TestRefreshMmrBeforeAssignment(unittest.IsolatedAsyncioTestCase):
         mgr = MagicMock(spec=MANAGER_ATTRS)
         mgr.teams = {'팀A': object()}
         mgr.update_all_team_mmr = AsyncMock(return_value=mmr_result)
-        mgr.update_mmr_message = AsyncMock()
-        mgr.resolve_mmr_channel = MagicMock(return_value=object())
         return mgr
 
     async def test_refresh_marks_success_time_on_success(self):
@@ -26,14 +23,15 @@ class TestRefreshMmrBeforeAssignment(unittest.IsolatedAsyncioTestCase):
         await orch._refresh_mmr_before_assignment(mgr)
         mgr.mark_mmr_success.assert_called_once()
         mgr.update_all_team_mmr.assert_awaited_once_with(force=True)
-        mgr.update_mmr_message.assert_awaited_once()
+        mgr.request_dashboard_refresh.assert_called_once()
 
     async def test_refresh_keeps_time_when_all_fail(self):
         mgr = self._make_manager((0, 5))
         orch = ScrimOrchestrator(MagicMock())
         await orch._refresh_mmr_before_assignment(mgr)
         mgr.mark_mmr_success.assert_not_called()
-        mgr.update_mmr_message.assert_awaited_once()
+        self.assertEqual(mgr.mmr_fail_count, 5)
+        mgr.request_dashboard_refresh.assert_called_once()
 
 
 class TestUpdateAllTeamMmrForce(unittest.IsolatedAsyncioTestCase):

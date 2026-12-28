@@ -188,7 +188,7 @@ GAME_NICKNAME_ERROR = "게임에서 찾지 못한 닉네임: **{names}**"
 
 def build_team_mmr_line(team_mmr: float, players: List[str], is_test_account) -> str:
     if team_mmr > 0:
-        return f"팀 평균 MMR: **{team_mmr:.2f}**"
+        return f"팀 평균 MMR: **{team_mmr:.0f}**"
     if players and all(is_test_account(player) for player in players):
         return (
             "팀 평균 MMR: 미등록\n"

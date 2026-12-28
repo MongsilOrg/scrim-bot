@@ -81,7 +81,7 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_schedule_uses_discord_timestamps(self):
         body = "\n".join(_collect_text_contents(self._view(PHASE_OPEN)))
-        self.assertRegex(body, r"<t:\d+:t> 신청 마감, 조편성\n")
+        self.assertRegex(body, r"\*\*<t:\d+:t> 신청 마감\*\*, 조편성\n")
 
     def test_schedule_hides_passed_steps(self):
         for phase, shown in ((PHASE_CLOSED, True), (PHASE_ASSIGNED, True), (PHASE_CANCELLED, False)):
@@ -267,7 +267,8 @@ class AssignmentRefreshTriggerTest(AssignmentHarness):
 
         await mgr.start_team_assignment()
 
-        self.assertEqual(self.phases, [PHASE_CLOSED, PHASE_ASSIGNED])
+        self.assertEqual(list(dict.fromkeys(self.phases)), [PHASE_CLOSED, PHASE_ASSIGNED])
+        self.assertEqual(self.phases[-1], PHASE_ASSIGNED)
 
     async def test_lack_of_teams_refresh(self):
         self.mgr = mgr = self.make_manager(team_count=3)

@@ -2,7 +2,9 @@ from datetime import datetime, time
 from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
-from discord.ui import ActionRow, Button, Container, LayoutView, Section, Select, TextDisplay
+from discord.ui import (
+    ActionRow, Button, Container, LayoutView, MediaGallery, Section, Select, Separator, TextDisplay,
+)
 
 from bot.manager import BotManager
 from config.logging_config import get_logger
@@ -40,6 +42,8 @@ MODAL_SERVER_ERROR_MSG = "Discord 서버 오류로 입력 창을 열지 못했�
 NO_SANCTIONS_MSG = "받은 제재가 없습니다."
 SANCTION_LOOKUP_FAILED_MSG = "제재 기록을 불러오지 못했습니다.\n잠시 후 다시 시도해주세요."
 
+
+MMR_IMAGE_FILENAME = 'mmr_table.png'
 
 PHASE_COLOR = {PHASE_ASSIGNED: Color.blue(), PHASE_CANCELLED: Color.greyple(), PHASE_CLOSED: Color.greyple()}
 
@@ -99,7 +103,11 @@ class TeamInputView(LayoutView):
         is_rest_day: bool = False,
         phase: str = PHASE_OPEN,
         team_count: int = 0,
+        operate: str = '',
+        mmr_status: str = '',
+        mmr_text: str = '',
     ):
+        """mmr_status가 있으면 팀 MMR을 버튼 아래에 표시. mmr_text는 이미지를 만들지 못했을 때 대신 쓰는 목록"""
         super().__init__(timeout=None)
 
         scrim_label = "자율 스크림" if is_rest_day else "스크림"
@@ -109,13 +117,15 @@ class TeamInputView(LayoutView):
             return _kst_timestamp(scrim_month, scrim_day, hour, minute)
 
         deadline = at(settings.TEAM_REGISTRATION_DEADLINE_HOUR)
-        deadline_line = f"<t:{deadline}:t> 신청 마감, 조편성\n"
+        deadline_line = f"**<t:{deadline}:t> 신청 마감**, 조편성\n"
         start_line = f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
         open_line = f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작"
         setup_line = f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료\n" if is_rest_day else ""
         schedule = open_line
         if phase != PHASE_CANCELLED:
             schedule = setup_line + start_line + schedule
+            if operate:
+                schedule += f"\n{operate}"
         if phase == PHASE_OPEN:
             schedule = deadline_line + schedule
 
@@ -154,7 +164,15 @@ class TeamInputView(LayoutView):
             label="내 제재", style=ButtonStyle.secondary, custom_id="scrim_dashboard_my_sanctions",
         )
         self.my_sanctions_button.callback = self.my_sanctions_callback
+        # 팀이 많아도 버튼을 찾으려고 내리지 않게 표보다 먼저 둠
         children.append(ActionRow(self.add_team_button, self.cancel_team_button, self.my_sanctions_button))
+        if mmr_status:
+            children += [
+                Separator(),
+                TextDisplay(content=f"### 팀 MMR\n{mmr_status}"),
+                TextDisplay(content=mmr_text) if mmr_text
+                else MediaGallery(discord.MediaGalleryItem(media=f"attachment://{MMR_IMAGE_FILENAME}")),
+            ]
         self.add_item(Container(*children, accent_colour=PHASE_COLOR.get(phase, Color.green())))
 
     async def add_team_callback(self, interaction: discord.Interaction) -> None:
@@ -301,7 +319,7 @@ class TeamInputView(LayoutView):
             )
             logger.info(f"[팀취소] {team_name} | 선수: [{players_str}] | 스태프: [{staff_str}]")
 
-            schedule_mmr_refresh(team_data_manager, interaction.channel)
+            schedule_mmr_refresh(team_data_manager)
             return success_view(f"**{team_name}** 팀 신청을 취소했습니다.")
 
         except Exception as e:
@@ -400,7 +418,7 @@ class TeamInputView(LayoutView):
             )
             logger.info(f"[강제취소] {team_name} | 운영진: {interaction.user} | 선수: [{players_str}]")
 
-            schedule_mmr_refresh(team_data_manager, interaction.channel)
+            schedule_mmr_refresh(team_data_manager)
             return success_view(f"**{team_name}** 팀을 강제 취소했습니다.")
 
         except Exception as e:
@@ -465,7 +483,7 @@ class ForceCancelSelectView(TimeoutEditView):
             chunk = sorted_names[start:start + _SELECT_OPTION_LIMIT]
             options = [
                 SelectOption(
-                    label=f"{name} MMR {getattr(teams[name], 'mmr', 0.0):.2f}"[:100],
+                    label=f"{name} MMR {getattr(teams[name], 'mmr', 0.0):.0f}"[:100],
                     value=name,
                     description=(', '.join(getattr(teams[name], 'players', [])[:3]) or '선수 없음')[:100],
                 )

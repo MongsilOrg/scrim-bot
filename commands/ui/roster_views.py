@@ -119,7 +119,7 @@ class TeamSelectionView(TimeoutEditView):
         else:
             options = [
                 SelectOption(
-                    label=f"{i+1}. {team_name}, MMR {mmr:.2f}",
+                    label=f"{i+1}. {team_name}, MMR {mmr:.0f}",
                     value=team_name,
                     description=', '.join(team_data.players[:3]) or None
                 )
@@ -138,7 +138,7 @@ class TeamSelectionView(TimeoutEditView):
     def _reserve_options(self) -> List[SelectOption]:
         return [
             SelectOption(
-                label=f"{name}, MMR {team.mmr:.2f}",
+                label=f"{name}, MMR {team.mmr:.0f}",
                 value=name,
                 description=', '.join(team.players[:3]) or None,
                 default=team is self.reserve,

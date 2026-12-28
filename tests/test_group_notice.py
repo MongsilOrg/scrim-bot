@@ -144,7 +144,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
 class ImageHeaderTest(unittest.TestCase):
     def test_header_is_escaped_and_optional(self):
         teams = [('알파', TeamData(name='알파', players=['a1']))]
-        html = lambda header: ImageGenerator._create_mmr_html_template(teams, server_info={'is_tournament': False}, header=header)
+        html = lambda header: ImageGenerator._create_mmr_html_template(teams, set(), server_info={'is_tournament': False}, header=header)
 
         self.assertIn('<td>개최 &lt;b&gt;</td>', html(ImageHeader('A조', '개최 <b>')))
         self.assertNotIn('class="title"', html(None))

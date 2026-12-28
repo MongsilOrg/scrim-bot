@@ -3,17 +3,16 @@ import time
 from typing import Optional, Tuple, TYPE_CHECKING
 
 import discord
-from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
+from discord.ui import Container, LayoutView, TextDisplay
 
 from bot.manager import BotManager
 from config.logging_config import get_logger
 from config.settings import settings
 from utils.helpers import get_current_kst_time
-from utils.layout_helpers import is_temporary, warning_view
+from utils.layout_helpers import warning_view
 
 from services import alerts
 from services.bser_api import UID_ERROR, UID_NOT_FOUND, BSERAPIClient
-from services.image_generator import TOURNAMENT_COLOR, ImageGenerator
 from services.notion_api import get_server_info
 
 if TYPE_CHECKING:
@@ -21,123 +20,21 @@ if TYPE_CHECKING:
 
 logger = get_logger('mmr_updater')
 
-IMAGE_FILENAME = 'mmr_table.png'
-
 
 class MmrUpdater:
 
     def __init__(self, manager: "TeamDataManager"):
         self._manager = manager
-        self._render_lock = asyncio.Lock()
-        self._render_waiters = 0
-
-    async def update_mmr_message(self, channel: discord.TextChannel, mmr_fail_count: int = 0) -> None:
-        self._render_waiters += 1
-        try:
-            await self._render_lock.acquire()
-        finally:
-            self._render_waiters -= 1
-        try:
-            if self._render_waiters > 0:
-                # 대기 중인 뒤 요청이 더 새 상태로 그림
-                logger.debug("[MMR메시지] 이후 요청과 병합해 갱신 생략")
-                return
-            await self._render_mmr_message(channel, mmr_fail_count)
-        finally:
-            self._render_lock.release()
-
-    async def _render_mmr_message(self, channel: discord.TextChannel, mmr_fail_count: int) -> None:
-        mgr = self._manager
-        # get_server_info는 TTL 캐시
-        info = await asyncio.to_thread(get_server_info)
-        operate = info['operate']
-        try:
-            if mgr.is_team_assignment_started:
-                logger.warning("[MMR메시지] 조편성 시작 이후이므로 갱신 불가")
-                return
-
-            try:
-                team_processor = BotManager.get_instance().get_team_processor()
-                team_processor.ensure_seeds_marked(mgr.teams)
-            except Exception as e:
-                logger.warning(f"[MMR메시지] 시드 마킹 실패, 갱신은 계속함: {e}")
-
-            # 렌더 스레드 도중 팀 변경에 대비한 스냅샷
-            img_io = await ImageGenerator.generate_mmr_image_async(
-                dict(mgr.teams), unverified_teams=set(mgr.unverified_teams), server_info=info
-            )
-
-            if not img_io:
-                logger.warning("[MMR메시지] 이미지 생성 실패")
-                return
-
-            update_time = mgr._last_success_time or get_current_kst_time().strftime('%H:%M')
-            if mgr.is_maintenance:
-                desc = f"마지막 갱신 `{update_time}`, 서버 점검 중"
-            else:
-                desc = f"마지막 갱신 `{update_time}`"
-                if mmr_fail_count > 0:
-                    desc += f"\n{mmr_fail_count}개 팀 MMR 갱신 실패"
-
-            children = [
-                TextDisplay(content=f"## 팀 MMR\n{desc}"),
-                MediaGallery(discord.MediaGalleryItem(media=f"attachment://{IMAGE_FILENAME}")),
-                TextDisplay(content=operate),
-            ]
-
-            mmr_view = LayoutView()
-            accent = discord.Color.from_str(TOURNAMENT_COLOR) if info['is_tournament'] else discord.Color.blue()
-            mmr_view.add_item(Container(*children, accent_colour=accent))
-
-            if mgr.mmr_message_id:
-                message = channel.get_partial_message(mgr.mmr_message_id)
-                try:
-                    await message.edit(
-                        view=mmr_view,
-                        embed=None,
-                        content=None,
-                        attachments=[discord.File(img_io, filename=IMAGE_FILENAME)],
-                    )
-                    mgr._mmr_dirty = False
-                    return
-                except discord.NotFound:
-                    mgr.mmr_message_id = None
-                except discord.HTTPException as e:
-                    if is_temporary(e):
-                        raise
-                    logger.warning(f"[MMR메시지] 편집 실패 - 재시도: {e}")
-                    try:
-                        await message.delete()
-                    except discord.NotFound:
-                        pass
-                    except Exception as e:
-                        logger.warning(f"[MMR메시지] 기존 메시지 삭제 실패: {e}")
-                    mgr.mmr_message_id = None
-
-            # 편집 시도가 버퍼를 끝까지 읽었으면 새 메시지 첨부가 빈 파일이 됨
-            img_io.seek(0)
-            new_message = await channel.send(
-                view=mmr_view,
-                file=discord.File(img_io, filename=IMAGE_FILENAME),
-            )
-            mgr.mmr_message_id = new_message.id
-            mgr._mmr_dirty = False
-            mgr.save_backup()
-
-        except Exception as e:
-            logger.error(f"[MMR메시지] 업데이트 실패: {e}", exc_info=True)
-            raise
 
     # 스킵 조건이 놓친 표시 변화의 최대 반영 지연
-    RENDER_BACKSTOP_SECONDS = 1800
+    REFRESH_BACKSTOP_SECONDS = 1800
     # 패치 날 정기 점검이 약 4시간이라 그보다 길게 실패할 때만 경보. 점검 주기 10분 기준 5시간
     OUTAGE_ALERT_CYCLES = 30
 
     async def mmr_update_loop(self) -> None:
         team_data_manager = self._manager
-        last_fail_count: Optional[int] = None
         last_server_info: Optional[dict] = None
-        last_render_at: float = 0.0
+        last_refresh_at = float('-inf')
         all_fail_cycles = 0
         try:
             # setup_scrim_dashboard와 동시 실행 시 충돌
@@ -145,7 +42,7 @@ class MmrUpdater:
 
             while True:
                 sleep_interval = settings.MMR_UPDATE_INTERVAL_SECONDS
-                final_run = False
+                final_run = changed = False
 
                 try:
                     current_time = get_current_kst_time()
@@ -187,24 +84,17 @@ class MmrUpdater:
                                 logger.info("[MMR갱신] 서버 점검 해제 감지")
                             await self.verify_unverified_teams()
 
-                        maintenance_changed = was_maintenance != team_data_manager.is_maintenance
-                        fail_changed = last_fail_count is not None and fail != last_fail_count
-                        last_fail_count = fail
+                        changed = (was_maintenance != team_data_manager.is_maintenance
+                                   or fail != team_data_manager.mmr_fail_count)
+                        team_data_manager.mmr_fail_count = fail
 
-                        channel = team_data_manager.resolve_mmr_channel()
-                        if channel:
-                            info = await asyncio.to_thread(get_server_info)
-                            server_changed = info != last_server_info
-                            stale = (time.monotonic() - last_render_at) >= self.RENDER_BACKSTOP_SECONDS
-
-                            if (not final_run and not team_data_manager._mmr_dirty
-                                    and not maintenance_changed and not fail_changed
-                                    and not server_changed and not stale):
-                                logger.debug("[MMR갱신] 변경 없음 - MMR 메시지 갱신 스킵")
-                            else:
-                                await self.update_mmr_message(channel, mmr_fail_count=fail)
-                                last_server_info = info
-                                last_render_at = time.monotonic()
+                    # 신청이 없는 날에도 대시보드에 서버와 송출 여부를 표시
+                    info = await asyncio.to_thread(get_server_info)
+                    stale = (time.monotonic() - last_refresh_at) >= self.REFRESH_BACKSTOP_SECONDS
+                    if changed or final_run or team_data_manager._mmr_dirty or info != last_server_info or stale:
+                        team_data_manager.request_dashboard_refresh()
+                        last_server_info = info
+                        last_refresh_at = time.monotonic()
                 except Exception as e:
                     logger.error(f"[MMR갱신] 업데이트 루프 실패: {e}", exc_info=True)
 
@@ -371,7 +261,7 @@ class MmrUpdater:
 
             if not invalid_members:
                 mmr_line = (
-                    f"MMR: **{team_mmr:.2f}**" if team_mmr > 0
+                    f"MMR: **{team_mmr:.0f}**" if team_mmr > 0
                     else "MMR은 다음 갱신 때 반영됩니다."
                 )
                 content = (
