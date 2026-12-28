@@ -888,11 +888,11 @@ async def _announce_team_swap(group_letter: str, old_name: str, new_name: str) -
         logger.error(f"[팀수정] 팀 변경 안내 전송 실패: {e}", exc_info=True)
 
 
-async def update_group_announcement(group_letter: str) -> None:
+async def update_group_announcement(group_letter: str) -> bool:
     try:
         channel = _group_channel(group_letter)
         if not channel:
-            return
+            return False
 
         # 같은 조의 갱신이 겹치면 먼저 읽은 로스터로 그린 이미지가 나중에 올라가 최신 공지를 덮음
         async with _announcement_locks.setdefault(group_letter, asyncio.Lock()):
@@ -900,10 +900,10 @@ async def update_group_announcement(group_letter: str) -> None:
             updated_group_teams = _get_group_teams(team_data_manager, group_letter)
             if updated_group_teams is None:
                 logger.warning(f"[팀수정] 조 데이터를 찾을 수 없음: {group_letter}조")
-                return
+                return False
 
             team_processor = BotManager.get_instance().get_team_processor()
-            await team_processor.discord_service.update_single_group_announcement(
+            return await team_processor.discord_service.update_single_group_announcement(
                 channel, group_letter, list(updated_group_teams)
             )
 
@@ -912,6 +912,7 @@ async def update_group_announcement(group_letter: str) -> None:
         await alerts.send(BotManager.get_instance().get_client(), warning_view(
             f"{group_letter}조 공지를 고치지 못했습니다.\n로스터 변경을 다시 저장하면 조별 공지도 다시 수정됩니다.",
         ))
+        return False
 
 
 async def apply_roster_warnings(

@@ -121,8 +121,8 @@ async def create_scrim(guild: discord.Guild, letters: List[str], today: Optional
         return None
     state = load_state()
     posted = state.get('posted', []) if state.get('code') == result['code'] else []
-    facts = state.get('facts', {}) if state.get('code') == result['code'] else {}
-    save_state({'date': today.isoformat(), 'code': result['code'], 'groups': letters, 'posted': posted, 'facts': facts})
+    kept = {k: state.get(k, {}) if state.get('code') == result['code'] else {} for k in ('facts', 'noticed')}
+    save_state({'date': today.isoformat(), 'code': result['code'], 'groups': letters, 'posted': posted, **kept})
     return result
 
 
@@ -177,7 +177,7 @@ def _board_facts(board: dict, guild: discord.Guild) -> Dict[str, str]:
 
 
 async def update_notice(guild: discord.Guild, group_letter: str, board: Optional[dict] = None) -> None:
-    """대회 정보가 바뀌었으면 저장하고 조 공지를 다시 씀. 경기가 시작된 뒤에는 처음 넣을 때만 씀"""
+    """대회 정보가 바뀌었으면 조 공지를 다시 씀. 고치지 못한 공지는 다음 확인에서 다시 고침"""
     try:
         code = load_state().get('code')
         board = board or await fetch_board(code, group_letter)
@@ -186,13 +186,20 @@ async def update_notice(guild: discord.Guild, group_letter: str, board: Optional
         facts = _board_facts(board, guild)
         # 보드를 읽는 동안 다른 조가 기록했을 수 있어 다시 읽음
         state = load_state()
-        old = state.get('facts', {}).get(group_letter)
-        if state.get('code') != code or old == facts or (old and board.get('played')):
+        if board.get('played'):
+            # 경기가 시작되면 보드에는 다음 라운드 날씨만 남음
+            facts = state.get('facts', {}).get(group_letter) or facts
+        if state.get('code') != code or state.get('noticed', {}).get(group_letter) == facts:
             return
         state.setdefault('facts', {})[group_letter] = facts
         save_state(state)
         from commands.team_pipeline import update_group_announcement
-        await update_group_announcement(group_letter)
+        if not await update_group_announcement(group_letter):
+            return
+        state = load_state()
+        if state.get('code') == code:
+            state.setdefault('noticed', {})[group_letter] = facts
+            save_state(state)
     except Exception as e:
         logger.error(f"[Labs] {group_letter}조 공지의 대회 정보 갱신 실패: {e}", exc_info=True)
 

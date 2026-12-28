@@ -40,7 +40,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
             self.enterContext(mock.patch.object(settings, name, value))
         self.guild = SimpleNamespace(get_member=lambda i: SimpleNamespace(display_name='서버이름'))
         labs_api.save_state({'date': DAY.isoformat(), 'code': CODE, 'groups': ['A', 'B'], 'posted': []})
-        self.rewrite = self.enterContext(mock.patch('commands.team_pipeline.update_group_announcement', new=mock.AsyncMock()))
+        self.rewrite = self.enterContext(mock.patch('commands.team_pipeline.update_group_announcement', new=mock.AsyncMock(return_value=True)))
 
     async def test_facts_are_saved_and_the_notice_is_rewritten_only_when_they_change(self):
         await labs_api.update_notice(self.guild, 'A', board())
@@ -68,6 +68,16 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(labs_api.notice_facts('A', DAY), {'info': '체크포인트', 'weather': '', 'url': 'https://labs.example/t/x'})
 
+    async def test_failed_edit_is_tried_again_with_the_same_facts(self):
+        self.rewrite.return_value = False
+        await labs_api.update_notice(self.guild, 'A', board())
+        self.rewrite.return_value = True
+        await labs_api.update_notice(self.guild, 'A', board(played=1, main='비'))
+        await labs_api.update_notice(self.guild, 'A', board(played=1, main='비'))
+
+        self.assertEqual(self.rewrite.await_count, 2)
+        self.assertEqual(labs_api.notice_facts('A', DAY)['weather'], '1라운드 | 날씨 모래바람')
+
     async def test_unreadable_board_does_not_raise(self):
         await labs_api.update_notice(self.guild, 'A', {'played': 0})
 
@@ -85,7 +95,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         service = self._service(image)
         message = SimpleNamespace(created_at=created_at, edit=mock.AsyncMock())
         channel = SimpleNamespace(guild=self.guild, fetch_message=mock.AsyncMock(return_value=message))
-        await service.update_single_group_announcement(channel, 'A', [('알파', TeamData(name='알파', players=['a1']), 1.0)])
+        self.assertTrue(await service.update_single_group_announcement(channel, 'A', [('알파', TeamData(name='알파', players=['a1']), 1.0)]))
         return message.edit.await_args.kwargs['view']
 
     async def test_edit_after_midnight_keeps_the_day_and_board_of_the_notice(self):
