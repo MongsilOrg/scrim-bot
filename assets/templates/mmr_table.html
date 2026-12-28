@@ -113,9 +113,51 @@
     .body {{
         padding: 5px 56px 8px;
     }}
+    .list {{
+        font-size: 28px;
+    }}
+    .list .head, .list .body {{
+        padding-left: 24px;
+        padding-right: 24px;
+    }}
+    .list .body {{
+        padding-top: 2px;
+        padding-bottom: 4px;
+    }}
+    .list .mmr-table th {{
+        height: 42px;
+        font-size: 24px;
+    }}
+    .list .mmr-table td {{
+        height: 43px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+    }}
+    .list .mmr-table .rank {{
+        width: 46px;
+    }}
+    .list .mmr-table .name {{
+        width: 438px;
+        padding-right: 8px;
+    }}
+    .list .mmr-table .mmr {{
+        width: 118px;
+    }}
+    .list .team, .list .players, .list .staff {{
+        display: inline;
+    }}
+    .list .seed {{
+        display: inline-block;
+    }}
+    .list .players, .list .players.long {{
+        font-size: 28px;
+    }}
+    .list .seed, .list .staff {{
+        font-size: 24px;
+    }}
 </style>
 </head>
-<body>
+<body class="{body_class}">
 <div class="head">
     {head_html}
     <table class="mmr-table">

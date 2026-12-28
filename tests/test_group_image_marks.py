@@ -1,8 +1,7 @@
 import unittest
-from unittest import mock
 
 from models.team_data import TeamData
-from services.image_generator import ImageGenerator
+from services.image_generator import ImageGenerator, ImageHeader
 
 
 def _row(team, marks=None):
@@ -47,22 +46,17 @@ class GroupImageMarksTest(unittest.TestCase):
         self.assertEqual(html.count('빠진선수'), 1)
 
 
-class MmrImagesTest(unittest.IsolatedAsyncioTestCase):
-    async def _images(self, results):
-        teams = {f'팀{i}': TeamData(name=f'팀{i}', players=['a1'], mmr=i) for i in range(10)}
-        with mock.patch.object(ImageGenerator, 'generate_mmr_image_async', mock.AsyncMock(side_effect=results)) as draw:
-            images = await ImageGenerator.generate_mmr_images_async(teams, unverified_teams={'팀9'}, server_info={})
-        return images, draw.await_args_list
+class MmrListTest(unittest.TestCase):
+    def _html(self, **options):
+        teams = [(f'팀{i}', TeamData(name=f'팀{i}', players=['a1'], mmr=i)) for i in range(19)]
+        return ImageGenerator._create_mmr_html_template(teams, server_info={'is_tournament': False}, **options)
 
-    async def test_teams_are_split_by_group_size_and_ranks_continue(self):
-        images, calls = await self._images(['첫째', '둘째'])
+    def test_every_team_is_drawn_in_one_small_list(self):
+        html = self._html()
 
-        self.assertEqual(images, ['첫째', '둘째'])
-        self.assertEqual([list(call.args[0]) for call in calls],
-                         [[f'팀{i}' for i in range(8, 0, -1)], ['팀0', '팀9']])
-        self.assertEqual([call.kwargs['first_rank'] for call in calls], [1, 9])
+        self.assertIn('<body class="list">', html)
+        self.assertEqual(html.count('<tr class="row'), 19)
+        self.assertEqual(html.count('class="row divider-top"'), 2)
 
-    async def test_one_failed_image_gives_none_of_them(self):
-        images, _ = await self._images(['첫째', None])
-
-        self.assertEqual(images, [])
+    def test_group_image_keeps_its_size(self):
+        self.assertIn('<body class="">', self._html(header=ImageHeader('A조')))

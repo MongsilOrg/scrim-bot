@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
-from typing import List, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
 from services.notion_api import get_server_info
 
@@ -152,24 +152,6 @@ class ImageGenerator:
         )
 
     @staticmethod
-    async def generate_mmr_images_async(teams_data: dict, *, unverified_teams: set = None,
-                                        server_info: dict = None) -> List[BytesIO]:
-        """한 장에 조 하나만큼 담아 MMR 순으로 나눔. 한 장이라도 그리지 못하면 빈 목록."""
-        unverified = unverified_teams or set()
-        ordered = ImageGenerator._sort_teams(teams_data, unverified)
-        size = settings.TEAMS_PER_GROUP
-        images = []
-        for start in range(0, len(ordered) or 1, size):
-            img_io = await ImageGenerator.generate_mmr_image_async(
-                dict(ordered[start:start + size]), sort_by_mmr=False, unverified_teams=unverified,
-                server_info=server_info, first_rank=start + 1,
-            )
-            if not img_io:
-                return []
-            images.append(img_io)
-        return images
-
-    @staticmethod
     def _sort_teams(teams_data: dict, unverified_teams: set) -> list:
         verified = sorted(
             [(n, d) for n, d in teams_data.items() if n not in unverified_teams],
@@ -185,8 +167,9 @@ class ImageGenerator:
     @staticmethod
     def generate_mmr_image(teams_data: dict, *, sort_by_mmr: bool = True,
                            unverified_teams: set = None, server_info: dict = None,
-                           marks: dict = None, first_rank: int = 1,
+                           marks: dict = None,
                            header: Optional[ImageHeader] = None) -> Optional[BytesIO]:
+        """header가 없으면 신청한 팀 전체의 목록이라 팀이 많아도 한 장에 읽히게 작게 그림"""
         try:
             if unverified_teams is None:
                 unverified_teams = set()
@@ -197,8 +180,7 @@ class ImageGenerator:
                 ordered_teams = list(teams_data.items())
 
             html_str = ImageGenerator._create_mmr_html_template(
-                ordered_teams, unverified_teams, server_info=server_info, marks=marks, first_rank=first_rank,
-                header=header,
+                ordered_teams, unverified_teams, server_info=server_info, marks=marks, header=header,
             )
             return _render_html_to_image(html_str)
 
@@ -208,7 +190,7 @@ class ImageGenerator:
 
     @staticmethod
     def _create_mmr_html_template(sorted_teams: list, unverified_teams: set = None,
-                                  server_info: dict = None, marks: dict = None, first_rank: int = 1,
+                                  server_info: dict = None, marks: dict = None,
                                   header: Optional[ImageHeader] = None) -> str:
         if server_info is None:
             server_info = get_server_info()
@@ -224,7 +206,7 @@ class ImageGenerator:
         for idx, (team_name, team_data) in enumerate(sorted_teams):
             is_unverified = team_name in unverified_teams
             rows_html.append(ImageGenerator._build_team_row_html(
-                first_rank + idx, team_name, team_data, is_unverified=is_unverified, marks=(marks or {}).get(team_name),
+                idx + 1, team_name, team_data, is_unverified=is_unverified, marks=(marks or {}).get(team_name),
             ))
 
         verified_count = sum(1 for name, _ in sorted_teams if name not in unverified_teams)
@@ -248,6 +230,7 @@ class ImageGenerator:
         template = _load_template('mmr_table.html')
         return template.format(
             accent_color=accent_color,
+            body_class='' if header else 'list',
             head_html=head_html,
             body_html=body_html,
         )
@@ -291,8 +274,8 @@ class ImageGenerator:
 
         return f"""<tr class="row">
     <td class="rank">{rank}</td>
-    <td class="name">{team_main}{team_sub}</td>
-    <td><div class="players{long_class}">{players_text}</div>{members_sub}</td>
+    <td class="name">{team_main} {team_sub}</td>
+    <td><div class="players{long_class}">{players_text}</div> {members_sub}</td>
     {mmr_display}
 </tr>
 """
