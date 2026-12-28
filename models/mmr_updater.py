@@ -157,7 +157,8 @@ class MmrUpdater:
                         *(_refresh(name, data, api_client) for name, data in targets)
                     )
                 success_count += sum(results)
-                fail_count += len(results) - sum(results)
+                # 조회 중 취소한 팀은 실패 수에서 제외
+                fail_count += sum(not ok and name in mgr.teams for (name, _), ok in zip(targets, results))
 
             if skipped > 0:
                 logger.debug(f"[MMR갱신] {skipped}개 팀은 TTL 안에 갱신돼 조회 생략")

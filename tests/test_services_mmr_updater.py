@@ -122,11 +122,11 @@ class VerifyUnverifiedTeamsTest(unittest.IsolatedAsyncioTestCase):
 class QuietCycleTest(unittest.IsolatedAsyncioTestCase):
     async def test_loop_passes_maintenance_state_as_quiet(self):
         mgr = SimpleNamespace(teams={}, save_backup=mock.MagicMock())
-        captured = {}
+        quiets = []
 
         class CapturingClient:
             def __init__(self, *, quiet=False):
-                captured['quiet'] = quiet
+                quiets.append(quiet)
 
             async def __aenter__(self):
                 return self
@@ -142,8 +142,14 @@ class QuietCycleTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(mmr_updater, 'BSERAPIClient', CapturingClient), \
              mock.patch.object(mmr_updater, 'BotManager') as bm:
             bm.get_instance.return_value.get_team_processor.return_value = tp
-            await MmrUpdater(mgr).update_all_team_mmr(quiet=True)
-        self.assertTrue(captured['quiet'])
+            self.assertEqual(await MmrUpdater(mgr).update_all_team_mmr(quiet=True), (0, 1))
+
+            async def cancelled(*_args, **_kwargs):
+                mgr.teams = {}
+                return '팀', team, 0.0
+            tp.fetch_team_mmr = cancelled
+            self.assertEqual(await MmrUpdater(mgr).update_all_team_mmr(), (0, 0))
+        self.assertEqual(quiets, [True, False])
 
 
 if __name__ == '__main__':
