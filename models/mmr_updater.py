@@ -1,6 +1,7 @@
 import asyncio
 import time
-from typing import Optional, Tuple, TYPE_CHECKING
+from io import BytesIO
+from typing import List, Optional, Tuple, TYPE_CHECKING
 
 import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
@@ -20,6 +21,14 @@ if TYPE_CHECKING:
     from .team_data_manager import TeamDataManager
 
 logger = get_logger('mmr_updater')
+
+
+def _image_name(index: int) -> str:
+    return f'mmr_table_{index + 1}.png'
+
+
+def _image_files(images: List[BytesIO]) -> List[discord.File]:
+    return [discord.File(img_io, filename=_image_name(i)) for i, img_io in enumerate(images)]
 
 
 class MmrUpdater:
@@ -61,11 +70,11 @@ class MmrUpdater:
                 logger.warning(f"[MMR메시지] 시드 마킹 실패, 갱신은 계속함: {e}")
 
             # 렌더 스레드 도중 팀 변경에 대비한 스냅샷
-            img_io = await ImageGenerator.generate_mmr_image_async(
+            images = await ImageGenerator.generate_mmr_images_async(
                 dict(mgr.teams), unverified_teams=set(mgr.unverified_teams), server_info=info
             )
 
-            if not img_io:
+            if not images:
                 logger.warning("[MMR메시지] 이미지 생성 실패")
                 return
 
@@ -79,7 +88,8 @@ class MmrUpdater:
 
             children = [
                 TextDisplay(content=f"## 팀 MMR\n{desc}"),
-                MediaGallery(discord.MediaGalleryItem(media="attachment://mmr_table.png")),
+                *(MediaGallery(discord.MediaGalleryItem(media=f"attachment://{_image_name(i)}"))
+                  for i in range(len(images))),
                 TextDisplay(content=operate),
             ]
 
@@ -94,7 +104,7 @@ class MmrUpdater:
                         view=mmr_view,
                         embed=None,
                         content=None,
-                        attachments=[discord.File(img_io, filename='mmr_table.png')]
+                        attachments=_image_files(images),
                     )
                     mgr._mmr_dirty = False
                     return
@@ -113,10 +123,11 @@ class MmrUpdater:
                     mgr.mmr_message_id = None
 
             # 편집 시도가 버퍼를 끝까지 읽었으면 새 메시지 첨부가 빈 파일이 됨
-            img_io.seek(0)
+            for img_io in images:
+                img_io.seek(0)
             new_message = await channel.send(
                 view=mmr_view,
-                file=discord.File(img_io, filename='mmr_table.png')
+                files=_image_files(images),
             )
             mgr.mmr_message_id = new_message.id
             mgr._mmr_dirty = False
@@ -338,7 +349,7 @@ class MmrUpdater:
         applicant = f"<@{team_data.user_id}>" if team_data.user_id else "없음"
         content = (
             f"**{team_name}** 팀의 닉네임을 게임에서 찾지 못했습니다.\n"
-            f"닉네임: {', '.join(invalid_members)}\n"
+            f"닉네임: {discord.utils.escape_markdown(', '.join(invalid_members))}\n"
             f"신청자: {applicant}, DM {'발송함' if dm_sent else '발송 못 함'}"
         )
         if not dm_sent:
@@ -378,8 +389,9 @@ class MmrUpdater:
                 )
                 accent = discord.Color.green()
             else:
+                names = discord.utils.escape_markdown(', '.join(invalid_members))
                 content = (
-                    f"**{team_name}** 팀에 게임에서 찾을 수 없는 닉네임이 있습니다: **{', '.join(invalid_members)}**\n"
+                    f"**{team_name}** 팀에 게임에서 찾을 수 없는 닉네임이 있습니다: **{names}**\n"
                     f"{settings.TEAM_REGISTRATION_DEADLINE_HOUR}시 전에 <#{settings.SCRIM_CHANNEL_ID}>에서 수정해주세요."
                 )
                 accent = discord.Color.red()

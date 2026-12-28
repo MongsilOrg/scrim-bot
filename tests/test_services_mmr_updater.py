@@ -29,20 +29,21 @@ class MmrMessageResendTest(unittest.IsolatedAsyncioTestCase):
     async def _render(self):
         with mock.patch.object(mmr_updater, 'get_server_info', return_value=SERVER_INFO), \
              mock.patch.object(mmr_updater, 'BotManager'), \
-             mock.patch.object(mmr_updater.ImageGenerator, 'generate_mmr_image_async',
-                               mock.AsyncMock(return_value=io.BytesIO(b'png-bytes'))):
+             mock.patch.object(mmr_updater.ImageGenerator, 'generate_mmr_images_async',
+                               mock.AsyncMock(return_value=[io.BytesIO(b'png-1'), io.BytesIO(b'png-2')])):
             await MmrUpdater(self.mgr)._render_mmr_message(self.channel, 0)
 
     async def test_resend_after_rejected_edit_keeps_image(self):
         async def failing_edit(**kwargs):
-            kwargs['attachments'][0].fp.read()
+            for file in kwargs['attachments']:
+                file.fp.read()
             raise discord.HTTPException(mock.MagicMock(status=400, reason='err'), 'edit failed')
 
         self.message.edit.side_effect = failing_edit
         await self._render()
 
-        sent_file = self.channel.send.await_args.kwargs['file']
-        self.assertEqual(sent_file.fp.read(), b'png-bytes')
+        sent = self.channel.send.await_args.kwargs['files']
+        self.assertEqual([file.fp.read() for file in sent], [b'png-1', b'png-2'])
         self.assertEqual(self.mgr.mmr_message_id, 2)
 
     async def test_temporary_failure_keeps_message_for_next_cycle(self):

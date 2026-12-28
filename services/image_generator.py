@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from services.notion_api import get_server_info
 
@@ -51,7 +51,8 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
         config = imgkit.config(wkhtmltoimage=WKHTML_PATH)
 
         options = {
-            'width': 1000,
+            # 디스코드 PC는 이미지를 550x350 안으로 줄여 그림. 그 두 배로 그려 8팀이 글자 크기 그대로 들어감
+            'width': 1100,
             # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
             'quality': 75,
             'format': 'png',
@@ -79,35 +80,57 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
 class ImageGenerator:
 
     @staticmethod
+    async def generate_mmr_images_async(teams_data: dict, *, unverified_teams: set = None,
+                                        server_info: dict = None) -> List[BytesIO]:
+        """한 장에 조 하나만큼 담아 MMR 순으로 나눔. 한 장이라도 그리지 못하면 빈 목록."""
+        unverified = unverified_teams or set()
+        ordered = ImageGenerator._sort_teams(teams_data, unverified)
+        size = settings.TEAMS_PER_GROUP
+        images = []
+        for start in range(0, len(ordered) or 1, size):
+            img_io = await ImageGenerator.generate_mmr_image_async(
+                dict(ordered[start:start + size]), sort_by_mmr=False, unverified_teams=unverified,
+                server_info=server_info, first_rank=start + 1,
+            )
+            if not img_io:
+                return []
+            images.append(img_io)
+        return images
+
+    @staticmethod
+    def _sort_teams(teams_data: dict, unverified_teams: set) -> list:
+        verified = sorted(
+            [(n, d) for n, d in teams_data.items() if n not in unverified_teams],
+            key=lambda x: x[1].mmr,
+            reverse=True
+        )
+        return verified + [(n, d) for n, d in teams_data.items() if n in unverified_teams]
+
+    @staticmethod
     async def generate_mmr_image_async(teams_data: dict, *, sort_by_mmr: bool = True,
                                        unverified_teams: set = None, server_info: dict = None,
-                                       marks: dict = None) -> Optional[BytesIO]:
+                                       marks: dict = None, first_rank: int = 1) -> Optional[BytesIO]:
         return await asyncio.to_thread(
             ImageGenerator.generate_mmr_image, teams_data,
             sort_by_mmr=sort_by_mmr, unverified_teams=unverified_teams, server_info=server_info, marks=marks,
+            first_rank=first_rank,
         )
 
     @staticmethod
     def generate_mmr_image(teams_data: dict, *, sort_by_mmr: bool = True,
                            unverified_teams: set = None, server_info: dict = None,
-                           marks: dict = None) -> Optional[BytesIO]:
+                           marks: dict = None, first_rank: int = 1) -> Optional[BytesIO]:
         try:
             if unverified_teams is None:
                 unverified_teams = set()
 
             if sort_by_mmr:
-                verified = sorted(
-                    [(n, d) for n, d in teams_data.items() if n not in unverified_teams],
-                    key=lambda x: x[1].mmr,
-                    reverse=True
-                )
-                unverified = [(n, d) for n, d in teams_data.items() if n in unverified_teams]
-                ordered_teams = verified + unverified
+                ordered_teams = ImageGenerator._sort_teams(teams_data, unverified_teams)
             else:
                 ordered_teams = list(teams_data.items())
 
             html_str = ImageGenerator._create_mmr_html_template(
-                ordered_teams, unverified_teams, server_info=server_info, marks=marks,
+                ordered_teams, unverified_teams, server_info=server_info, marks=marks, first_rank=first_rank,
             )
             return _render_html_to_image(html_str)
 
@@ -117,14 +140,13 @@ class ImageGenerator:
 
     @staticmethod
     def _create_mmr_html_template(sorted_teams: list, unverified_teams: set = None,
-                                  server_info: dict = None, marks: dict = None) -> str:
+                                  server_info: dict = None, marks: dict = None, first_rank: int = 1) -> str:
         if server_info is None:
             server_info = get_server_info()
         is_tournament = server_info['is_tournament']
         num_teams = len(sorted_teams)
 
         accent_color = TOURNAMENT_COLOR if is_tournament else '#4a9eff'
-        border_color = TOURNAMENT_COLOR if is_tournament else '#3a8ee0'
 
         if unverified_teams is None:
             unverified_teams = set()
@@ -133,35 +155,23 @@ class ImageGenerator:
         for idx, (team_name, team_data) in enumerate(sorted_teams):
             is_unverified = team_name in unverified_teams
             rows_html.append(ImageGenerator._build_team_row_html(
-                idx + 1, team_name, team_data, is_unverified=is_unverified, marks=(marks or {}).get(team_name),
+                first_rank + idx, team_name, team_data, is_unverified=is_unverified, marks=(marks or {}).get(team_name),
             ))
 
         verified_count = sum(1 for name, _ in sorted_teams if name not in unverified_teams)
 
         body_html = ''
         for i, row_html in enumerate(rows_html):
-            actual_rank = i + 1
             if i == verified_count and verified_count > 0 and verified_count < num_teams:
                 body_html += row_html.replace('class="row', 'class="row divider-top', 1)
-            elif actual_rank % settings.TEAMS_PER_GROUP == 0 and i < num_teams - 1:
-                body_html += row_html.replace('class="row', 'class="row divider-bottom', 1)
+            elif i and i % settings.TEAMS_PER_GROUP == 0:
+                body_html += row_html.replace('class="row', 'class="row divider-top', 1)
             else:
                 body_html += row_html
-
-        header_row = """
-            <tr class="header-row">
-                <th class="col-rank">#</th>
-                <th class="col-team">팀명</th>
-                <th class="col-mmr">MMR</th>
-                <th class="col-members">멤버</th>
-            </tr>
-        """
 
         template = _load_template('mmr_table.html')
         return template.format(
             accent_color=accent_color,
-            border_color=border_color,
-            header_row=header_row,
             body_html=body_html,
         )
 
@@ -175,18 +185,17 @@ class ImageGenerator:
         is_seed = getattr(team_data, 'is_seed', False)
         seed_name = getattr(team_data, 'seed_name', None)
 
-        row_class = 'row-unverified' if is_unverified else ('row-even' if (rank - 1) % 2 == 0 else 'row-odd')
+        row_class = ' row-unverified' if is_unverified else ''
 
         def _esc(s: str) -> str:
             return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-        team_main = f'<div class="cell-main">{_esc(team_name)}</div>'
+        team_main = f'<span class="team">{_esc(team_name)}</span>'
         if is_seed:
             seed_label = f'시드 {_esc(seed_name)}' if seed_name else '시드'
-            team_sub = f'<div class="cell-sub seed">{seed_label}</div>'
+            team_sub = f' <span class="seed">{seed_label}</span>'
         else:
             team_sub = ''
-        team_cell = team_main + team_sub
 
         def _joined(names: list) -> list:
             return [f'<span class="joined">{_esc(name)}</span>' for name in names]
@@ -200,19 +209,19 @@ class ImageGenerator:
         player_cells = [_esc(p) for p in players if p not in subs] + [_esc(p) for p in out]
         player_cells += _joined([p for p in players if p in subs])
         players_text = sep.join(player_cells) if player_cells else '-'
-        members_main = f'<div class="cell-main">{players_text}</div>'
         members_sub = ''
         if staff or new_staff:
             staff_text = ', '.join([_esc(s) for s in staff] + _joined(new_staff))
-            members_sub = f'<div class="cell-sub staff">{staff_text}</div>'
-        members_cell = members_main + members_sub
+            members_sub = f' <span class="staff">{staff_text}</span>'
 
         mmr_display = '<td class="mmr-unverified">점검</td>' if is_unverified else f'<td class="mmr-value">{mmr:.2f}</td>'
 
-        return f"""<tr class="row {row_class}">
-    <td>{rank}</td>
-    <td>{team_cell}</td>
+        return f"""<tr class="row{row_class}">
+    <td class="rank">{rank}</td>
+    <td>
+        <div>{team_main}{team_sub}</div>
+        <div class="members">{players_text}{members_sub}</div>
+    </td>
     {mmr_display}
-    <td class="members">{members_cell}</td>
 </tr>
 """
