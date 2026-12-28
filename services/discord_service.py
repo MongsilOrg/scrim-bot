@@ -6,12 +6,13 @@ from typing import List, Optional, Set, Tuple, TYPE_CHECKING
 import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
 
-from commands.ui.roster_views import GroupRosterView, build_rest_day_guide_view
+from commands.ui.roster_views import GroupRosterView, rest_day_guide
 from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, inline_code, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests, team_accounts
 from services import alerts, labs_api
+from services.holidays_api import get_rest_day_info
 from services.image_generator import ImageHeader
 from services.notion_api import get_server_info
 from utils.helpers import (
@@ -101,7 +102,7 @@ class DiscordService:
         title = f"{format_kr_date(day)} 스크림 {group_letter}조"
         return ImageHeader(title, facts.get('info', ''), facts.get('weather', '')), facts.get('url', '')
 
-    def _build_group_notice(self, guild: discord.Guild, group_letter: str, group: List[Tuple[str, "TeamData", float]], operate: str, header: ImageHeader, *, has_image: bool, board_url: str = ''):
+    def _build_group_notice(self, guild: discord.Guild, group_letter: str, group: List[Tuple[str, "TeamData", float]], operate: str, header: ImageHeader, *, has_image: bool, board_url: str = '', rest: Optional[dict] = None):
         role_mention = get_group_role_mention(guild, group_letter)
         if not role_mention:
             logger.error(f"[Discord] 조별 역할을 찾을 수 없음 - 역할: {group_letter}조")
@@ -109,11 +110,16 @@ class DiscordService:
         if not has_image:
             lines = [f"## {header.title}", *lines, header.info, header.weather]
 
+        guide = ''
+        if rest and rest['is_rest_day'] and group:
+            top_name, top_team, _ = group[0]
+            guide = rest_day_guide(top_name, top_team.user_id, preseason=rest.get('is_preseason', False))
         return GroupRosterView(
             group_letter, group, message_text="\n".join(line for line in lines if line), has_image=has_image, board_url=board_url,
+            guide=guide,
         )
 
-    async def send_group_announcement_with_image(self, channel: discord.TextChannel, operate: str, group: List[Tuple[str, "TeamData", float]], is_rest_day: bool = False, is_preseason: bool = False) -> None:
+    async def send_group_announcement_with_image(self, channel: discord.TextChannel, operate: str, group: List[Tuple[str, "TeamData", float]], rest: Optional[dict] = None) -> None:
         try:
             group_letter = get_group_letter(channel.id)
             if not group_letter:
@@ -125,38 +131,25 @@ class DiscordService:
             img_io = await self._processor.generate_group_image(group_letter, group_teams, header=header)
 
             roster_view = self._build_group_notice(
-                channel.guild, group_letter, group, operate, header, has_image=bool(img_io), board_url=board_url,
+                channel.guild, group_letter, group, operate, header, has_image=bool(img_io), board_url=board_url, rest=rest,
             )
 
             if img_io:
                 sent_message = await channel.send(
                     view=roster_view,
                     file=discord.File(img_io, filename=GROUP_IMAGE_FILENAME),
-                    allowed_mentions=discord.AllowedMentions(roles=True),
+                    allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=True),
                 )
             else:
                 sent_message = await channel.send(
                     view=roster_view,
-                    allowed_mentions=discord.AllowedMentions(roles=True),
+                    allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=True),
                 )
                 logger.warning(f"[Discord] 이미지 생성 실패 - 채널: {channel.name}, 메시지만 전송")
 
             team_data_manager = self._team_data_manager
             team_data_manager.group_message_ids[group_letter] = sent_message.id
             team_data_manager.save_backup()
-
-            if is_rest_day and group:
-                try:
-                    top_team_name, top_team_data, _ = group[0]
-                    top_user_id = top_team_data.user_id
-
-                    guide_view = build_rest_day_guide_view(top_team_name, top_user_id, preseason=is_preseason)
-                    await channel.send(
-                        view=guide_view,
-                        allowed_mentions=discord.AllowedMentions(users=True),
-                    )
-                except Exception as e:
-                    logger.error(f"[Discord] 자율 진행 안내 전송 실패 - 조: {group_letter}조: {e}", exc_info=True)
 
         except Exception as e:
             logger.error(f"[Discord] 조별 공지 전송 실패 - 채널: {channel.name}: {e}", exc_info=True)
@@ -182,7 +175,9 @@ class DiscordService:
 
             info = await asyncio.to_thread(get_server_info)
             # 자정이 지나 고쳐도 공지를 올린 날의 제목과 대회를 씀
-            header, board_url = self._group_header(group_letter, target_message.created_at.astimezone(KST).date())
+            day = target_message.created_at.astimezone(KST).date()
+            header, board_url = self._group_header(group_letter, day)
+            rest = await get_rest_day_info(day)
             # dict 삽입 순서가 곧 팀 번호 순서
             teams_by_name = {team_name: team_data for team_name, team_data, _ in group_teams}
             img_io = await self._processor.generate_group_image(
@@ -191,7 +186,7 @@ class DiscordService:
             )
 
             roster_view = self._build_group_notice(
-                channel.guild, group_letter, group_teams, info['operate'], header, has_image=bool(img_io), board_url=board_url,
+                channel.guild, group_letter, group_teams, info['operate'], header, has_image=bool(img_io), board_url=board_url, rest=rest,
             )
 
             if img_io:

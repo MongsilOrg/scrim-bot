@@ -41,6 +41,7 @@ class GroupRosterView(LayoutView):
         message_text: str = "",
         has_image: bool = True,
         board_url: str = "",
+        guide: str = "",
     ):
         super().__init__(timeout=None)
         self.group_letter = group_letter
@@ -65,6 +66,8 @@ class GroupRosterView(LayoutView):
             buttons.insert(0, Button(label="순위표", style=ButtonStyle.link, url=board_url))
         children.append(ActionRow(*buttons))
         self.add_item(Container(*children, accent_colour=Color.blue()))
+        if guide:
+            self.add_item(Container(TextDisplay(content=guide), accent_colour=Color.orange()))
 
     async def roster_change_callback(self, interaction: discord.Interaction) -> None:
         try:
@@ -81,22 +84,16 @@ class GroupRosterView(LayoutView):
             await send_error_message(interaction, "로스터 변경 메뉴를 열지 못했습니다.\n로스터 변경을 다시 시도해주세요.")
 
 
-def build_rest_day_guide_view(team_name: str, user_id: Optional[str] = None, *, preseason: bool = False) -> LayoutView:
+def rest_day_guide(team_name: str, user_id: Optional[str] = None, *, preseason: bool = False) -> str:
     mention = f"<@{user_id}>\n" if user_id else ""
     title = "프리시즌" if preseason else "공휴일, 주말"
-    notice = (
+    return (
         f"## {title} 자율 진행\n"
         f"{mention}"
         "레이팅컷 기준 조편성까지만 진행합니다.\n"
         f"{inline_code(team_name)} 팀은 사설방을 만든 뒤 양식에 맞춰 경기 결과 CSV를 올려주세요.\n"
         f"{settings.CUSTOM_GAME_GUIDE_LINK}"
     )
-    view = LayoutView(timeout=None)
-    view.add_item(Container(
-        TextDisplay(content=notice),
-        accent_colour=Color.orange(),
-    ))
-    return view
 
 
 class TeamSelectionView(TimeoutEditView):

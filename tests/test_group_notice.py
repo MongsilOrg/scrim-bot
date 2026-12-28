@@ -89,6 +89,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.object(discord_service, 'get_group_role_mention', return_value='<@&1>'))
         self.enterContext(mock.patch.object(discord_service, 'get_group_letter', return_value='A'))
         self.enterContext(mock.patch.object(discord_service, 'get_server_info', return_value={'operate': '라이브 서버'}))
+        self.rest = self.enterContext(mock.patch.object(discord_service, 'get_rest_day_info', new=mock.AsyncMock(return_value={'is_rest_day': False})))
         return discord_service.DiscordService(self.processor, manager)
 
     async def _edited(self, image, created_at):
@@ -122,6 +123,25 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.processor.generate_group_image.await_args.kwargs['header'], ImageHeader('12월 29일 화요일 스크림 A조'))
         self.assertEqual(buttons(view), ['로스터 변경'])
+
+    async def test_rest_day_guide_is_in_the_notice_and_stays_after_an_edit(self):
+        rest = {'is_rest_day': True, 'is_preseason': False}
+        group = [('알파', TeamData(name='알파', players=['a1'], user_id='7'), 1.0), ('베타', TeamData(name='베타', players=['b1']), 1.0)]
+        service = self._service(BytesIO(b'png'))
+        channel = SimpleNamespace(id=1, name='a조', guild=self.guild, send=mock.AsyncMock(return_value=SimpleNamespace(id=5)))
+        await service.send_group_announcement_with_image(channel, '라이브 서버', group, rest=rest)
+
+        channel.send.assert_awaited_once()
+        sent = channel.send.await_args.kwargs
+        self.assertIn('## 공휴일, 주말 자율 진행\n<@7>\n', texts(sent['view'])[-1])
+        self.assertTrue(sent['allowed_mentions'].users)
+
+        self.rest.return_value = rest
+        message = SimpleNamespace(created_at=datetime(2026, 12, 27, 8, tzinfo=timezone.utc), edit=mock.AsyncMock())
+        channel.fetch_message = mock.AsyncMock(return_value=message)
+        self.assertTrue(await service.update_single_group_announcement(channel, 'A', group))
+        self.assertEqual(texts(message.edit.await_args.kwargs['view'])[-1], texts(sent['view'])[-1])
+        self.rest.assert_awaited_once_with(date(2026, 12, 27))
 
 
 class ImageHeaderTest(unittest.TestCase):

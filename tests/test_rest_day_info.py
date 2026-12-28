@@ -203,8 +203,8 @@ class TestPreseason(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await holidays_api.rank_season_ids())
 
     def test_guide_text_names_preseason(self):
-        from commands.ui.roster_views import build_rest_day_guide_view
-        text = build_rest_day_guide_view("팀", "1", preseason=True).children[0].children[0].content
+        from commands.ui.roster_views import rest_day_guide
+        text = rest_day_guide("팀", "1", preseason=True)
         self.assertIn("프리시즌 자율 진행", text)
         self.assertNotIn("주말", text)
 
