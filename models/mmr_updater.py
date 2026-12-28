@@ -61,6 +61,7 @@ class MmrUpdater:
                         success, fail = await self.update_all_team_mmr(quiet=team_data_manager.is_maintenance)
 
                         was_maintenance = team_data_manager.is_maintenance
+                        first_success = False
                         if fail > 0 and success == 0:
                             team_data_manager.is_maintenance = True
                             sleep_interval = settings.MMR_UPDATE_MAINTENANCE_INTERVAL_SECONDS
@@ -77,6 +78,7 @@ class MmrUpdater:
                             all_fail_cycles = 0
                             team_data_manager.is_maintenance = False
                             if success > 0:
+                                first_success = not team_data_manager._last_success_time
                                 team_data_manager.mark_mmr_success()
 
                         if not team_data_manager.is_maintenance and team_data_manager.unverified_teams:
@@ -84,7 +86,7 @@ class MmrUpdater:
                                 logger.info("[MMR갱신] 서버 점검 해제 감지")
                             await self.verify_unverified_teams()
 
-                        changed = (was_maintenance != team_data_manager.is_maintenance
+                        changed = (first_success or was_maintenance != team_data_manager.is_maintenance
                                    or fail != team_data_manager.mmr_fail_count)
                         team_data_manager.mmr_fail_count = fail
 

@@ -208,7 +208,14 @@ def schedule_mmr_refresh(team_data_manager: "TeamDataManager") -> None:
 
 async def _update_mmr_background(team_data_manager: "TeamDataManager") -> None:
     try:
-        await team_data_manager.update_all_team_mmr()
+        success, fail = await team_data_manager.update_all_team_mmr()
+        # 실패한 팀이 취소하면 실패 수가 줄어듦
+        if fail != team_data_manager.mmr_fail_count:
+            team_data_manager.mmr_fail_count = fail
+            team_data_manager._mmr_dirty = True
+        if success and not team_data_manager._last_success_time:
+            team_data_manager.mark_mmr_success()
+            team_data_manager._mmr_dirty = True
     except Exception as e:
         logger.error(f"[팀파이프라인] 팀 MMR 갱신 실패: {e}", exc_info=True)
     if team_data_manager._mmr_dirty:

@@ -3,14 +3,13 @@ import asyncio
 import os
 import platform
 import shutil
+import subprocess
 import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import NamedTuple, Optional
 
 from services.notion_api import get_server_info
-
-import imgkit
 
 from config.logging_config import get_logger
 from config.settings import settings
@@ -64,6 +63,14 @@ _FONT_FACE_STYLE = '<style>' + ''.join(
     for family, file in _FONTS.items()
 ) + '</style>'
 
+RENDER_TIMEOUT_SECONDS = 15
+RENDER_OPTIONS = (
+    '--width', str(IMAGE_WIDTH), '--format', 'png', '--encoding', 'UTF-8', '--enable-local-file-access', '--quiet',
+    # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
+    '--quality', '75',
+)
+
+
 def _load_template(name: str) -> str:
     path = os.path.join(TEMPLATES_DIR, name)
     with open(path, 'r', encoding='utf-8') as f:
@@ -75,24 +82,16 @@ def _render_html_to_image(html_str: str) -> Optional[BytesIO]:
             logger.error("[이미지생성] wkhtmltoimage를 찾을 수 없음", extra={"wkhtml_path": WKHTML_PATH})
             return None
 
-        config = imgkit.config(wkhtmltoimage=WKHTML_PATH)
-
-        options = {
-            'width': IMAGE_WIDTH,
-            # wkhtmltoimage의 PNG는 quality가 압축 정도라 화질은 그대로이고, 100이면 압축하지 않음
-            'quality': 75,
-            'format': 'png',
-            'encoding': 'UTF-8',
-            'enable-local-file-access': '',
-            'quiet': '',
-        }
-
         html_str = html_str.replace('<head>', '<head>' + _FONT_FACE_STYLE, 1)
         # 표준입력으로 넘기면 wkhtmltoimage가 /tmp/wktemp-*.html을 남기고 지우지 않음
         with tempfile.NamedTemporaryFile('w', suffix='.html', encoding='utf-8', delete=False) as f:
             f.write('<meta charset="UTF-8">' + html_str)
         try:
-            img_bytes = imgkit.from_file(f.name, False, config=config, options=options)
+            # 시간이 지나면 프로세스까지 종료해야 멈춘 렌더가 스레드 풀을 차지하지 않음
+            img_bytes = subprocess.run(
+                [WKHTML_PATH, *RENDER_OPTIONS, f.name, '-'],
+                capture_output=True, check=True, timeout=RENDER_TIMEOUT_SECONDS,
+            ).stdout
         finally:
             os.unlink(f.name)
         img_io = BytesIO(img_bytes)

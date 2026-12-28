@@ -1,5 +1,7 @@
 """신청 메시지와 팀 MMR을 합친 대시보드"""
 import asyncio
+import os
+import tempfile
 import time
 import unittest
 from io import BytesIO
@@ -8,6 +10,7 @@ from unittest import mock
 
 import discord
 
+from commands import scrim
 from models.team_data import TeamData
 from models.team_data_manager import PHASE_ASSIGNED, PHASE_OPEN
 
@@ -39,7 +42,6 @@ def _parts(view):
 
 class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        from commands import scrim
         self.scrim = scrim
         self.old = mock.Mock(delete=mock.AsyncMock())
         self.message = mock.Mock(edit=mock.AsyncMock(), delete=mock.AsyncMock())
@@ -211,6 +213,29 @@ class MmrLoopTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(mmr_updater, 'get_server_info', side_effect=[INFO, INFO, other]):
             await mmr_updater.MmrUpdater(mgr).mmr_update_loop()
         self.assertEqual(requested, [0, 1, 1, 2])
+
+    async def test_signup_refresh_clears_an_old_fail_count_and_sets_the_time(self):
+        from commands import team_pipeline
+        mgr = mock.Mock(_mmr_dirty=False, mmr_fail_count=1, _last_success_time='')
+        mgr.update_all_team_mmr = mock.AsyncMock(return_value=(1, 0))
+        await team_pipeline._update_mmr_background(mgr)
+        self.assertEqual(mgr.mmr_fail_count, 0)
+        mgr.mark_mmr_success.assert_called_once()
+        mgr.request_dashboard_refresh.assert_called_once()
+
+
+class RenderTimeoutTest(unittest.TestCase):
+    def test_a_stuck_renderer_is_killed_before_the_dashboard_gives_up(self):
+        from services import image_generator
+        self.assertLess(image_generator.RENDER_TIMEOUT_SECONDS, scrim.IMAGE_TIMEOUT_SECONDS)
+        with tempfile.TemporaryDirectory() as folder:
+            stuck = os.path.join(folder, 'wkhtmltoimage')
+            with open(stuck, 'w') as f:
+                f.write('#!/bin/sh\nexec sleep 30\n')
+            os.chmod(stuck, 0o755)
+            with mock.patch.object(image_generator, 'WKHTML_PATH', stuck), \
+                    mock.patch.object(image_generator, 'RENDER_TIMEOUT_SECONDS', 0.2):
+                self.assertIsNone(image_generator._render_html_to_image('<head></head>'))
 
 
 if __name__ == '__main__':
