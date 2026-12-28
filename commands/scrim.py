@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 from io import BytesIO
 
 import discord
@@ -17,7 +18,7 @@ from models.team_data_manager import WEEKDAY_NAMES, set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
 from services.image_generator import ImageGenerator, mmr_label
 from services.notion_api import get_server_info
-from utils.helpers import get_current_kst_time, get_next_scrim_date, resolve_scrim_date
+from utils.helpers import KST, get_current_kst_time, get_next_scrim_date, resolve_scrim_date
 from utils.layout_helpers import DISCORD_ERRORS, inline_code, is_temporary, upsert_persistent_message
 
 logger = get_logger('scrim')
@@ -113,8 +114,11 @@ async def _render_team_image(team_data_manager, teams: dict, info: dict) -> byte
 
 
 def _mmr_status(team_data_manager) -> str:
-    updated = team_data_manager._last_success_time
-    parts = [f"마지막 갱신 `{updated}`"] if updated else []
+    updated = team_data_manager._last_success_at
+    parts = []
+    if updated:
+        same_day = datetime.fromtimestamp(updated, KST).date() == get_current_kst_time().date()
+        parts.append(f"마지막 갱신 <t:{updated}:{'t' if same_day else 'f'}>")
     if team_data_manager.is_maintenance:
         parts.append("서버 점검 중")
     status = ", ".join(parts) or "MMR을 확인하고 있습니다."

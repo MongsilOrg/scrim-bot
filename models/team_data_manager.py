@@ -75,7 +75,7 @@ class TeamDataManager:
         self.dashboard_message_id: Optional[int] = None
         self.unverified_teams: set = set()
         self.is_maintenance: bool = False
-        self._last_success_time: str = ""
+        self._last_success_at: int | None = None
         self.mmr_fail_count: int = 0
         self._mmr_dirty: bool = True
 
@@ -140,7 +140,7 @@ class TeamDataManager:
         return await self._mmr_updater.update_all_team_mmr(force=force)
 
     def mark_mmr_success(self) -> None:
-        self._last_success_time = get_current_kst_time().strftime('%H:%M')
+        self._last_success_at = int(get_current_kst_time().timestamp())
 
     def mark_unverified(self, team_name: str) -> None:
         if team_name in self.unverified_teams:
@@ -268,7 +268,7 @@ class TeamDataManager:
             self.dashboard_message_id = None
             self.unverified_teams.clear()
             self.is_maintenance = False
-            self._last_success_time = ""
+            self._last_success_at = None
             self.mmr_fail_count = 0
             self._mmr_dirty = True
 

@@ -175,20 +175,18 @@ def _chunks(names: list, size: float, label: str = '') -> list:
 
 
 def _card_lines(team: _TeamText, width: float) -> tuple:
-    """팀 이름과 선수가 각각 차지하는 줄 수. width는 팀 글자 크기의 배수"""
+    """팀 이름, 선수, 스태프가 각각 차지하는 줄 수. width는 팀 글자 크기의 배수"""
     top = _lines([_em(team.name) * 1.05 + 0.6, _em(team.seed) * SUB_EM], width - RANK_EM - MMR_EM)
-    people = _chunks(team.people, PEOPLE_EM)
-    staff = _chunks(team.staff, SUB_EM, STAFF_LABEL)
-    if staff and people:
-        people[-1] += 0.6
-    return top, _lines(people + staff, width - RANK_EM)
+    people = _lines(_chunks(team.people, PEOPLE_EM), width - RANK_EM)
+    staff = _lines(_chunks(team.staff, SUB_EM, STAFF_LABEL), width - RANK_EM) if team.staff else 0
+    return top, people, staff
 
 
 def _card_heights(teams: list, columns: int, scale: float) -> list:
     """팀마다 차지하는 높이. 팀 글자 크기의 배수"""
     width = ((IMAGE_WIDTH - 2 * SIDE) / (TEAM_FONT * scale) - COLUMN_GAP_EM * (columns - 1)) / columns
     lines = (_card_lines(t, width) for t in teams)
-    return [LINE_EM * (top + people * PEOPLE_EM) + CARD_PADDING_EM for top, people in lines]
+    return [LINE_EM * (top + people * PEOPLE_EM + staff * SUB_EM) + CARD_PADDING_EM for top, people, staff in lines]
 
 
 def _split(heights: list, columns: int) -> list:
@@ -239,6 +237,10 @@ def _names_html(names: list, label: str = '') -> str:
     return ' '.join(chunks)
 
 
+def _staff_html(staff: list) -> str:
+    return f'<div class="staff">{_names_html(staff, STAFF_LABEL)}</div>' if staff else ''
+
+
 def _mmr_html(mmr: str) -> str:
     return _digits(mmr) if mmr.isdigit() else f'<span class="unknown">{mmr}</span>'
 
@@ -247,11 +249,10 @@ def _rows_html(teams: list) -> str:
     rows = []
     for t in teams:
         seed = f'<div class="seed">{_esc(t.seed)}</div>' if t.seed else ''
-        staff = f'<div class="staff">{_names_html(t.staff, STAFF_LABEL)}</div>' if t.staff else ''
         rows.append(
             f'<tr class="row"><td class="rank">{t.rank}</td>'
             f'<td class="name"><div class="team">{_esc(t.name)}</div>{seed}</td>'
-            f'<td class="members"><div class="people">{_names_html(t.people) or "-"}</div>{staff}</td>'
+            f'<td class="members"><div class="people">{_names_html(t.people) or "-"}</div>{_staff_html(t.staff)}</td>'
             f'<td class="mmr">{_mmr_html(t.mmr)}</td></tr>'
         )
     return ('<table class="mmr-table"><tr class="columns"><th class="rank"></th><th class="name">팀</th>'
@@ -261,11 +262,10 @@ def _rows_html(teams: list) -> str:
 def _cards_html(teams: list, columns: int, scale: float) -> str:
     def card(t: _TeamText) -> str:
         seed = f' <span class="seed">{_esc(t.seed)}</span>' if t.seed else ''
-        staff = f' <span class="staff">{_names_html(t.staff, STAFF_LABEL)}</span>' if t.staff else ''
         return (
             f'<div class="card"><div class="rank">{t.rank}</div><div class="mmr">{_mmr_html(t.mmr)}</div>'
             f'<div class="top"><span class="team">{_esc(t.name)}</span>{seed}</div>'
-            f'<div class="people"><span class="players">{_names_html(t.people) or "-"}</span>{staff}</div></div>'
+            f'<div class="people">{_names_html(t.people) or "-"}</div>{_staff_html(t.staff)}</div>'
         )
 
     cells = [

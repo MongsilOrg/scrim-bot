@@ -78,7 +78,7 @@ class MmrUpdater:
                             all_fail_cycles = 0
                             team_data_manager.is_maintenance = False
                             if success > 0:
-                                first_success = not team_data_manager._last_success_time
+                                first_success = not team_data_manager._last_success_at
                                 team_data_manager.mark_mmr_success()
 
                         if not team_data_manager.is_maintenance and team_data_manager.unverified_teams:

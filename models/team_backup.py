@@ -1,10 +1,10 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from config.logging_config import get_logger
-from utils.helpers import quarantine_file, save_json_atomic
+from utils.helpers import get_current_kst_time, quarantine_file, save_json_atomic
 from .team_data import TeamData
 
 if TYPE_CHECKING:
@@ -21,6 +21,18 @@ def _from_iso(raw):
     return datetime.fromisoformat(raw) if raw else None
 
 
+def _from_old_time(raw):
+    """예전 백업의 last_success_time은 날짜 없는 HH:MM"""
+    try:
+        saved = datetime.strptime(raw, '%H:%M')
+    except (TypeError, ValueError):
+        return None
+    now = get_current_kst_time()
+    when = now.replace(hour=saved.hour, minute=saved.minute, second=0, microsecond=0)
+    # 지금보다 늦은 시각이면 자정을 넘기기 전의 값
+    return int((when - timedelta(days=1) if when > now else when).timestamp())
+
+
 # 항목 순서: 저장 키, 매니저 속성, to_json, from_json, 로드 기본값
 _META_FIELDS = [
     ('scrim_day', 'scrim_day', None, None, None),
@@ -28,7 +40,7 @@ _META_FIELDS = [
     ('is_team_assignment_started', 'is_team_assignment_started', None, None, False),
     ('last_auto_assignment', 'last_auto_assignment', _iso, _from_iso, None),
     ('is_maintenance', 'is_maintenance', None, None, False),
-    ('last_success_time', '_last_success_time', None, None, ''),
+    ('last_success_at', '_last_success_at', None, None, None),
 ]
 _TOP_FIELDS = [
     ('group_message_ids', 'group_message_ids', None, None, dict),
@@ -108,6 +120,8 @@ class TeamBackup:
                     else:
                         value = from_json(raw) if from_json else raw
                     values[attr] = value
+            if values['_last_success_at'] is None:
+                values['_last_success_at'] = _from_old_time(meta.get('last_success_time'))
             teams = {name: TeamData.from_dict(name, row) for name, row in data.get('teams', {}).items()}
             saved_groups = data.get('groups')
             groups = None if saved_groups is None else [

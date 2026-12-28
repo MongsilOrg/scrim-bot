@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from unittest import mock
@@ -13,7 +14,10 @@ import discord
 from commands import scrim
 from models.team_data import TeamData
 from models.team_data_manager import PHASE_ASSIGNED, PHASE_OPEN
+from utils.helpers import KST
 
+NOW = datetime(2026, 12, 29, 16, 32, tzinfo=KST)
+UPDATED = int(datetime(2026, 12, 29, 16, 30, tzinfo=KST).timestamp())
 INFO = {'operate': '라이브 서버, 송출 가능', 'is_tournament': False}
 
 
@@ -43,13 +47,14 @@ def _parts(view):
 class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.scrim = scrim
+        self.now = NOW
         self.old = mock.Mock(delete=mock.AsyncMock())
         self.message = mock.Mock(edit=mock.AsyncMock(), delete=mock.AsyncMock())
         self.channel = mock.Mock(send=mock.AsyncMock(return_value=SimpleNamespace(id=9)))
         self.channel.get_partial_message.side_effect = lambda i: self.old if i == 88 else self.message
         self.tdm = mock.Mock(
             scrim_day=29, scrim_month=12, dashboard_message_id=55, mmr_message_id=88, teams={'알파': _team('알파')},
-            unverified_teams=set(), is_maintenance=False, _last_success_time='16:30', mmr_fail_count=0, _mmr_dirty=True,
+            unverified_teams=set(), is_maintenance=False, _last_success_at=UPDATED, mmr_fail_count=0, _mmr_dirty=True,
         )
         self.tdm.registration_phase.return_value = PHASE_OPEN
         self.image = mock.AsyncMock(side_effect=lambda *a, **k: BytesIO(b'png'))
@@ -60,6 +65,8 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(scrim, 'get_server_info', return_value=INFO),
             mock.patch.object(scrim, 'get_rest_day_info', mock.AsyncMock(return_value={'is_rest_day': False})),
             mock.patch.object(scrim.ImageGenerator, 'generate_mmr_image_async', self.image),
+            mock.patch.object(scrim, 'get_current_kst_time', side_effect=lambda: self.now),
+            mock.patch.object(scrim.settings, 'ANNOUNCEMENT_MESSAGE', ''),
             mock.patch.object(scrim, 'DASHBOARD_REFRESH_DELAY_SECONDS', 0),
             mock.patch.object(scrim, 'is_scrim_expired', return_value=False),
             mock.patch.object(scrim, '_dashboard_refresh_task', None),
@@ -84,10 +91,22 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
         parts = await self._refresh()
         self.assertEqual([kind for kind, _ in parts], ['text', 'text', 'buttons', 'text', 'image'])
         self.assertEqual(parts[2][1], ['신청 및 수정', '취소', '내 제재'])
-        self.assertEqual(parts[3][1], '### 팀 MMR\n마지막 갱신 `16:30`')
+        self.assertEqual(parts[3][1], f'### 팀 MMR\n마지막 갱신 <t:{UPDATED}:t>')
         body = '\n'.join(text for kind, text in parts if kind == 'text')
         self.assertEqual(body.count(INFO['operate']), 1)
         self.assertEqual(self._sent()['attachments'][0].fp.read(), b'png')
+
+    async def test_announcement_link_stays_between_the_schedule_and_the_buttons(self):
+        link = '[대회 일정](https://example.com/schedule)'
+        with mock.patch.object(scrim.settings, 'ANNOUNCEMENT_MESSAGE', link):
+            parts = await self._refresh()
+        self.assertEqual([kind for kind, _ in parts], ['text', 'text', 'text', 'buttons', 'text', 'image'])
+        self.assertIn('신청 마감', parts[1][1])
+        self.assertEqual(parts[2][1], link)
+
+    async def test_update_time_of_the_day_before_shows_the_date(self):
+        self.now = datetime(2026, 12, 30, 0, 5, tzinfo=KST)
+        self.assertIn(f'마지막 갱신 <t:{UPDATED}:f>', (await self._refresh())[3][1])
 
     async def test_no_team_leaves_no_image(self):
         self.tdm.teams = {}
@@ -100,7 +119,7 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
         self.tdm.mmr_fail_count = 2
         self.assertIn('2개 팀 MMR 갱신 실패', (await self._refresh())[3][1])
         self.tdm.is_maintenance = True
-        self.assertEqual((await self._refresh())[3][1], '### 팀 MMR\n마지막 갱신 `16:30`, 서버 점검 중')
+        self.assertEqual((await self._refresh())[3][1], f'### 팀 MMR\n마지막 갱신 <t:{UPDATED}:t>, 서버 점검 중')
 
     async def test_image_stays_after_the_assignment(self):
         self.tdm.registration_phase.return_value = PHASE_ASSIGNED
@@ -216,7 +235,7 @@ class MmrLoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_signup_refresh_clears_an_old_fail_count_and_sets_the_time(self):
         from commands import team_pipeline
-        mgr = mock.Mock(_mmr_dirty=False, mmr_fail_count=1, _last_success_time='')
+        mgr = mock.Mock(_mmr_dirty=False, mmr_fail_count=1, _last_success_at=None)
         mgr.update_all_team_mmr = mock.AsyncMock(return_value=(1, 0))
         await team_pipeline._update_mmr_background(mgr)
         self.assertEqual(mgr.mmr_fail_count, 0)

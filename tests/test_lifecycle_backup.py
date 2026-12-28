@@ -3,9 +3,12 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
+from unittest import mock
 
 from models.team_backup import TeamBackup
+from utils.helpers import KST
 
 
 class BackupQuarantineTest(unittest.TestCase):
@@ -66,6 +69,31 @@ class BackupQuarantineTest(unittest.TestCase):
         restored.BACKUP_FILE = self.path
         self.assertTrue(restored.load_backup())
         self.assertEqual(restored.cancel_message_id, 777)
+
+    def test_update_time_of_an_old_backup_gets_a_date(self):
+        from models import team_backup
+        from models.team_data_manager import TeamDataManager
+
+        now = datetime(2026, 12, 30, 0, 10, tzinfo=KST)
+        cases = {
+            '23:50': int(datetime(2026, 12, 29, 23, 50, tzinfo=KST).timestamp()),
+            '00:05': int(datetime(2026, 12, 30, 0, 5, tzinfo=KST).timestamp()),
+            '': None, '깨진 값': None, None: None,
+        }
+        for saved, expected in cases.items():
+            self._write(json.dumps({'_meta': {'scrim_day': 6, 'last_success_time': saved}}))
+            mgr = TeamDataManager()
+            mgr.BACKUP_FILE = self.path
+            with mock.patch.object(team_backup, 'get_current_kst_time', return_value=now):
+                self.assertTrue(mgr.load_backup(), saved)
+            self.assertEqual(mgr._last_success_at, expected, saved)
+
+        mgr._last_success_at = 1798529400
+        mgr.save_backup()
+        restored = TeamDataManager()
+        restored.BACKUP_FILE = self.path
+        self.assertTrue(restored.load_backup())
+        self.assertEqual(restored._last_success_at, 1798529400)
 
     def test_missing_backup_is_not_an_error(self):
         self.assertFalse(self.backup.should_restore())

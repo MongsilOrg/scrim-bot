@@ -213,7 +213,7 @@ async def _update_mmr_background(team_data_manager: "TeamDataManager") -> None:
         if fail != team_data_manager.mmr_fail_count:
             team_data_manager.mmr_fail_count = fail
             team_data_manager._mmr_dirty = True
-        if success and not team_data_manager._last_success_time:
+        if success and not team_data_manager._last_success_at:
             team_data_manager.mark_mmr_success()
             team_data_manager._mmr_dirty = True
     except Exception as e:
