@@ -1,9 +1,8 @@
 import asyncio
 import re
-from typing import TYPE_CHECKING, List, Set, Tuple
+from typing import List, Set, Tuple
 
-if TYPE_CHECKING:
-    import discord
+import discord
 
 from config.logging_config import get_logger
 from config.settings import settings
@@ -169,11 +168,15 @@ def split_test_nicknames(nicknames: List[str]) -> Tuple[List[str], List[str]]:
     return normal, test_like
 
 
+def _names(nicknames: List[str]) -> str:
+    return discord.utils.escape_markdown(', '.join(nicknames))
+
+
 def build_test_account_notice(nicknames: List[str]) -> str:
     if not nicknames:
         return ""
     return (
-        f"테스트 계정은 따로 확인해야 합니다: **{', '.join(nicknames)}**\n"
+        f"테스트 계정은 따로 확인해야 합니다: **{_names(nicknames)}**\n"
         f"<@{settings.TEST_ACCOUNT_CONTACT_ID}>에게 문의해주세요."
     )
 
@@ -199,9 +202,9 @@ def compose_member_check_error(guild_missing: List[str], game_missing: List[str]
     game_normal, game_test = split_test_nicknames(game_missing)
     lines = []
     if guild_normal:
-        lines.append(GUILD_NICKNAME_ERROR.format(names=', '.join(guild_normal)))
+        lines.append(GUILD_NICKNAME_ERROR.format(names=_names(guild_normal)))
     if game_normal:
-        lines.append(GAME_NICKNAME_ERROR.format(names=', '.join(game_normal)))
+        lines.append(GAME_NICKNAME_ERROR.format(names=_names(game_normal)))
     parts = []
     if lines:
         parts.append('\n'.join(lines) + f"\n{MEMBER_NAME_RULE}")

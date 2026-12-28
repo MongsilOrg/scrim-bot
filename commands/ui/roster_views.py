@@ -84,7 +84,7 @@ def build_rest_day_guide_view(team_name: str, user_id: Optional[str] = None, *, 
         f"## {title} 자율 진행\n"
         f"{mention}"
         "레이팅컷 기준 조편성까지만 진행합니다.\n"
-        f"`{team_name}` 팀은 사설방을 만든 뒤 양식에 맞춰 경기 결과 CSV를 올려주세요.\n"
+        f"{inline_code(team_name)} 팀은 사설방을 만든 뒤 양식에 맞춰 경기 결과 CSV를 올려주세요.\n"
         f"{settings.CUSTOM_GAME_GUIDE_LINK}"
     )
     view = LayoutView(timeout=None)

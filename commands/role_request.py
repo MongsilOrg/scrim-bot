@@ -22,7 +22,8 @@ from models.team_data import TeamData
 from services import alerts
 from utils.helpers import get_current_kst_time, is_admin
 from utils.layout_helpers import (
-    DISCORD_ERRORS, error_view, info_view, permission_error_view, send_response, upsert_persistent_message,
+    DISCORD_ERRORS, error_view, info_view, inline_code, permission_error_view, send_response,
+    upsert_persistent_message,
 )
 from utils.validators import normalize_nickname_for_comparison
 
@@ -179,7 +180,7 @@ def _facts(request: dict, text=str) -> List[Tuple[str, str]]:
     note = text(request.get('note') or '')
     facts = []
     if kind == SUB:
-        facts.append(("출전하지 않는 선수", ', '.join(request['out'])))
+        facts.append(("출전하지 않는 선수", text(', '.join(request['out']))))
     if request.get('reason'):
         facts.append(("사유", text(request['reason'])))
     if request['sanction']:
@@ -195,13 +196,13 @@ def request_view(request: dict, *, operators: Optional[List[int]] = None) -> Lay
     kind, status = request['kind'], request['status']
     lines = [
         f"## {TITLES[kind]} {STATUS_TEXT[status]}",
-        f"**{request['letter']}조** `{request['team']}`",
+        f"**{request['letter']}조** {inline_code(request['team'])}",
         f"**{'대타' if kind == SUB else '스태프'}** {_mentions(request['members'])}",
     ]
     lines += [f"**{label}** {value}".rstrip() for label, value in _facts(request, _plain)]
     if status == PENDING and request.get('others'):
         lines.append("**다른 팀** " + ', '.join(
-            f"<@{uid}> {letter}조 `{team}`" for uid, letter, team in request['others']
+            f"<@{uid}> {letter}조 {inline_code(team)}" for uid, letter, team in request['others']
         ))
     lines.append(f"**신청** <@{request['applicant']}>")
 

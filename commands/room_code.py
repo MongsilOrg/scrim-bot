@@ -310,7 +310,7 @@ async def _announce_round(interaction: discord.Interaction, group_letter: str, c
         notices = await _today_notices(interaction.channel)
     except Exception as e:
         logger.error(f"[명령어] 채널 기록 조회 실패: {e}", exc_info=True)
-        await send_response(interaction, error_view("채널 기록을 읽지 못해 라운드를 확인하지 못했습니다.\n잠시 뒤 다시 입력해주세요."))
+        await send_response(interaction, error_view("채널 기록을 읽지 못해 라운드를 확인하지 못했습니다.\n잠시 후 다시 입력해주세요."))
         return
     # 두 사람이 같은 코드를 함께 입력하면 두 번째 공지가 다음 라운드로 올라감
     since = interaction.created_at - SAME_CODE_WINDOW
@@ -365,7 +365,7 @@ async def _announce_round(interaction: discord.Interaction, group_letter: str, c
 
     posted = await _post_notice(interaction, send_kwargs, cleaned_room_code)
     if not posted:
-        await send_response(interaction, error_view("방 코드를 공지하지 못했습니다.\n잠시 뒤 다시 입력해주세요."))
+        await send_response(interaction, error_view("방 코드를 공지하지 못했습니다.\n잠시 후 다시 입력해주세요."))
         return
 
     logger.debug(f"[명령어] Round {round_number} 방코드 공지 완료: {cleaned_room_code}")
