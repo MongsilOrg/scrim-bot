@@ -33,7 +33,8 @@ def _entries() -> Optional[List[Entry]]:
         try:
             start = date.fromisoformat(row['start'])
             # 다음 패치가 정해지지 않은 마지막 패치는 끝이 비어 있음
-            end = date.fromisoformat(row['end']) if row.get('end') else date.max
+            open_end = date.max if row.get('kind') == 'patch' else start
+            end = date.fromisoformat(row['end']) if row.get('end') else open_end
         except (KeyError, TypeError, ValueError):
             continue
         entries.append(Entry(str(row.get('kind')), start, end, _version(row.get('version'))))

@@ -182,6 +182,9 @@ class WarningManager:
             last_processed = today - timedelta(days=1)
         if last_processed >= today:
             return True
+        # 오래된 일정으로 그날을 끝내면 새로 넣은 대회의 연장이 빠짐
+        if not labs_ops.fresh():
+            return False
 
         from services.scrim_calendar import get_masters_dates
 

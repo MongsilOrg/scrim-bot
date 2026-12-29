@@ -43,6 +43,9 @@ class ScrimCalendarTest(unittest.TestCase):
         self.assertEqual(self.info('2026-12-23 12:00', kel, cup), (True, True))
         self.assertEqual(self.info('2026-12-24 12:00', kel, cup), (False, True))
 
+    def test_cup_without_end_lasts_one_day(self):
+        self.assertEqual(self.info('2026-12-26 12:00', row('cup', '2026-12-25')), (False, True))
+
     def test_broken_rows_are_skipped(self):
         self.assertEqual(self.info('2026-12-23 12:00', {'kind': 'cup'}, row('cup', '없음'), row('cup', '2026-12-26', '2026-12-26', '?')), (False, True))
 

@@ -152,6 +152,7 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
         mock.patch.object(WarningManager, 'MASTERS_STATE_FILE', self.state_path).start()
         mock.patch.object(wm_module, 'get_current_kst_time', return_value=datetime(2026, 8, 11, 12, 0, 0)).start()
         self.extend = mock.patch.object(wm_module.labs_ops, 'extend_masters', new=mock.AsyncMock(return_value=0)).start()
+        self.fresh = mock.patch.object(wm_module.labs_ops, 'fresh', return_value=True).start()
         self.addCleanup(mock.patch.stopall)
 
         self.manager = WarningManager()
@@ -173,6 +174,14 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
         get_dates.assert_called_once_with(date(2026, 8, 11), date(2026, 8, 11))
         self.extend.assert_not_awaited()
         self.assertEqual(self._read_state(), '2026-08-11')
+
+    async def test_stale_schedule_keeps_state(self):
+        self._write_state('2026-08-09')
+        self.fresh.return_value = False
+        with mock.patch('services.scrim_calendar.get_masters_dates') as get_dates:
+            self.assertFalse(await self.manager.process_masters_days())
+        get_dates.assert_not_called()
+        self.assertEqual(self._read_state(), '2026-08-09')
 
     async def test_fetch_failure_keeps_state(self):
         self._write_state('2026-08-09')

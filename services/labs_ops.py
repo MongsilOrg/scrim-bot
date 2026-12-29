@@ -32,6 +32,8 @@ _client: Optional[discord.Client] = None
 _task: Optional[asyncio.Task] = None
 _lock = asyncio.Lock()
 _failures = 0
+_synced_at: Optional[float] = None
+FRESH_SECONDS = 600
 _notified = False
 # 응답을 못 받은 제재의 key. 다시 부여할 때 같은 key를 보내 Labs에 두 번 기록되지 않게 함
 _unanswered: Dict[tuple, tuple] = {}
@@ -73,6 +75,11 @@ def tests() -> Optional[Dict[str, float]]:
 
 def sanctions() -> Optional[List[dict]]:
     return _rows('sanctions')
+
+
+def fresh() -> bool:
+    """최근에 Labs와 동기화했으면 True. 재시작 직후나 연결이 끊긴 동안은 사본이 오래됐을 수 있음"""
+    return _synced_at is not None and time.monotonic() - _synced_at < FRESH_SECONDS
 
 
 def free_days() -> Set[str]:
@@ -172,7 +179,7 @@ async def _note(client: discord.Client, ok: bool) -> None:
 
 async def sync(client: Optional[discord.Client] = None) -> bool:
     """운영진과 투입 기록을 보내고 사본을 갱신"""
-    global _copy
+    global _copy, _synced_at
     client = client or _client
     guild = client.get_guild(settings.GUILD_ID) if client else None
     if not labs_api.enabled() or guild is None:
@@ -200,16 +207,18 @@ async def sync(client: Optional[discord.Client] = None) -> bool:
         except Exception as e:
             logger.error(f"[운영툴] 진행 명단 반영 실패: {type(e).__name__}: {e}")
 
-        fresh = {key: data[key] for key in ('seeds', 'tests', 'sanctions') if isinstance(data.get(key), list)}
+        # 여기부터 사본을 바꿀 때까지 await 없음
+        _synced_at = time.monotonic()
+        changed = {key: data[key] for key in ('seeds', 'tests', 'sanctions') if isinstance(data.get(key), list)}
         previous = copy() or {}
         rev = data['rev']
         had_free = previous.get('free') or []
         free = sorted(d for d in data['free'] if isinstance(d, str)) if isinstance(data.get('free'), list) else had_free
         if isinstance(data.get('schedule'), list) and data['schedule'] != previous.get('schedule'):
-            fresh['schedule'] = data['schedule']
-        if not fresh and rev == previous.get('rev') and free == had_free:
+            changed['schedule'] = data['schedule']
+        if not changed and rev == previous.get('rev') and free == had_free:
             return True
-        updated = {**previous, **fresh, 'rev': rev, 'free': free}
+        updated = {**previous, **changed, 'rev': rev, 'free': free}
         try:
             save_json_atomic(settings.LABS_OPS_PATH, updated)
         except OSError as e:

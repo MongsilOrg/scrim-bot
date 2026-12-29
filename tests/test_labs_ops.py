@@ -36,9 +36,9 @@ class LabsOpsCase(unittest.IsolatedAsyncioTestCase):
         for name, value in (('LABS_SCRIM_TOKEN', 's' * 64), ('LABS_OPS_PATH', self.path), ('GUILD_ID', 1), ('ALERT_CHANNEL_ID', 9)):
             self.addCleanup(setattr, settings, name, getattr(settings, name))
             setattr(settings, name, value)
-        for name in ('_copy', '_copy_loaded', '_client', '_failures', '_notified', '_members_sent'):
+        for name in ('_copy', '_copy_loaded', '_client', '_failures', '_notified', '_members_sent', '_synced_at'):
             self.addCleanup(setattr, labs_ops, name, getattr(labs_ops, name))
-        labs_ops._copy, labs_ops._copy_loaded, labs_ops._failures, labs_ops._notified = None, False, 0, False
+        labs_ops._copy, labs_ops._copy_loaded, labs_ops._failures, labs_ops._notified, labs_ops._synced_at = None, False, 0, False, None
         labs_ops._unanswered.clear()
         self.addCleanup(labs_ops._unanswered.clear)
 
@@ -170,6 +170,17 @@ class SyncTest(LabsOpsCase):
         self.request.return_value = response(schedule=[])
         await labs_ops.sync(self.client)
         self.assertEqual(self.saved()['schedule'], [])
+
+    async def test_fresh_only_after_recent_sync(self):
+        self.request.return_value = None
+        await labs_ops.sync(self.client)
+        self.assertFalse(labs_ops.fresh())
+        self.request.return_value = response()
+        for _ in range(2):
+            await labs_ops.sync(self.client)
+            self.assertTrue(labs_ops.fresh())
+            labs_ops._synced_at -= labs_ops.FRESH_SECONDS
+            self.assertFalse(labs_ops.fresh())
 
     async def test_rev_follows_labs_without_posting(self):
         # 화면에서 바꾼 내용은 Labs 기록 화면에만 남아 봇은 받은 번호만 따라감
