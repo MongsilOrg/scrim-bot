@@ -42,7 +42,6 @@ TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 _FONTS = {
     'Pretendard': 'Pretendard-Medium.otf',
     'PretendardBold': 'Pretendard-Bold.otf',
-    'NanumGothic': 'NanumGothic.ttf',
 }
 _ASSETS = Path(__file__).resolve().parent.parent / 'assets'
 _FONT_FACE_STYLE = '<style>' + ''.join(
