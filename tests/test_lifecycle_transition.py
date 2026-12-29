@@ -58,6 +58,8 @@ class CancellationNoticeCleanupTest(unittest.IsolatedAsyncioTestCase):
         tdm.client.get_channel.return_value = channel
         await scrim_orchestrator.ScrimOrchestrator(tdm)._send_cancellation_notice(tdm, 3)
         channel.send.assert_awaited_once()
+        body = channel.send.await_args.kwargs['view'].children[0].children[0].content
+        self.assertRegex(body, r"^## 10월 6일 \w요일 스크림 취소\n### 신청 3팀, 8팀 미만\n<t:\d+:t> 다음 스크림 신청 시작$")
         self.assertEqual(tdm.cancel_message_id, 777)
         tdm.save_backup.assert_called_once()
 

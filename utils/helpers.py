@@ -129,6 +129,10 @@ def resolve_scrim_date(month: int, day: int, today: date) -> Optional[date]:
     return min(candidates, key=lambda d: abs((d - today).days), default=None)
 
 
+def time_tag(day: date, hour: int, minute: int = 0) -> str:
+    return f"<t:{int(datetime(day.year, day.month, day.day, hour, minute, tzinfo=KST).timestamp())}:t>"
+
+
 def is_assignment_window(current_time: datetime = None) -> bool:
     if current_time is None:
         current_time = get_current_kst_time()

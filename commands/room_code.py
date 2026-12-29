@@ -21,6 +21,7 @@ from utils.helpers import (
     get_group_role_mention,
     get_start_of_day_utc,
     is_admin,
+    time_tag,
 )
 
 logger = get_logger('room_code')
@@ -112,14 +113,15 @@ class RoomCodeView(LayoutView):
         weather_options: list[str] | None = None,
     ):
         super().__init__(timeout=None)
-        header = f"## {round_number}라운드"
+        start = time_tag(get_current_kst_time().date(), *map(int, round_start_str.split(":")))
+        header = f"## {round_number}라운드\n### {start} 시작"
         if role_mention:
             header += f"\n{role_mention}"
 
         children: list = [
             TextDisplay(content=header),
             TextDisplay(content=f"# `{cleaned_room_code}`"),
-            TextDisplay(content=f"날씨 {weather_value}\n시작 `{round_start_str}`"),
+            TextDisplay(content=f"날씨 {weather_value}"),
         ]
 
         if weather_options and group_letter:

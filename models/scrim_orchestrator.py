@@ -12,7 +12,7 @@ from config.settings import settings
 from services import alerts, labs_api
 from services.holidays_api import get_rest_day_info
 from services.notion_api import get_server_info
-from utils.helpers import get_current_kst_time, get_next_scrim_date, is_assignment_window, resolve_scrim_date
+from utils.helpers import get_current_kst_time, get_next_scrim_date, is_assignment_window, resolve_scrim_date, time_tag
 from utils.scrim_history import record_assignment
 
 if TYPE_CHECKING:
@@ -189,21 +189,20 @@ class ScrimOrchestrator:
             if not channel:
                 raise LookupError("스크림 채널 없음")
 
-            date_str = format_kr_date(
-                resolve_scrim_date(
-                    team_data_manager.scrim_month, team_data_manager.scrim_day, get_current_kst_time().date()
-                )
+            scrim_date = resolve_scrim_date(
+                team_data_manager.scrim_month, team_data_manager.scrim_day, get_current_kst_time().date()
             )
             mentions = " ".join(
                 f"<@{team.user_id}>" for team in team_data_manager.teams.values() if team.user_id
             )
-            description = (
-                f"신청한 팀이 {team_count}팀으로 {settings.TEAMS_PER_GROUP}팀 미만입니다.\n"
-                f"다음 스크림 신청은 {settings.NEXT_SCRIM_OPEN_HOUR}시에 열립니다."
+            lines = [
+                f"### 신청 {team_count}팀, {settings.TEAMS_PER_GROUP}팀 미만",
+                mentions,
+                f"{time_tag(scrim_date, settings.NEXT_SCRIM_OPEN_HOUR)} 다음 스크림 신청 시작",
+            ]
+            view = custom_view(
+                f"{format_kr_date(scrim_date)} 스크림 취소", "\n".join(line for line in lines if line), discord.Color.orange(),
             )
-            if mentions:
-                description = f"{mentions}\n{description}"
-            view = custom_view(f"{date_str} 스크림 취소", description, discord.Color.orange())
             message = await channel.send(view=view, allowed_mentions=discord.AllowedMentions(users=True))
             team_data_manager.cancel_message_id = message.id
             team_data_manager.save_backup()

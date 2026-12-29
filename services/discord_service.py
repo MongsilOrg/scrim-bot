@@ -7,7 +7,7 @@ import discord
 from discord.ui import Container, LayoutView, MediaGallery, TextDisplay
 
 from commands.ui.roster_views import GroupRosterView, rest_day_guide
-from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, inline_code, warning_view
+from utils.layout_helpers import DISCORD_ERRORS, error_view, format_kr_date, inline_code, small, warning_view
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests, team_accounts
@@ -105,9 +105,9 @@ class DiscordService:
         role_mention = get_group_role_mention(guild, group_letter)
         if not role_mention:
             logger.error(f"[Discord] 조별 역할을 찾을 수 없음 - 역할: {group_letter}조")
-        lines = [role_mention, operate]
+        lines = [role_mention, small(operate)]
         if not has_image:
-            lines = [f"## {header.title}", *lines, header.info, header.weather]
+            lines = [f"## {header.title}", *lines, *(small(text) for text in (header.info, header.weather) if text)]
 
         guide = ''
         if rest and rest.get('is_rest_day') and group:

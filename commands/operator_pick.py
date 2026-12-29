@@ -16,7 +16,7 @@ from config.settings import settings
 from models.schedule_manager import ACTIVE_DAYS, PICK_CLOSE_HOUR
 from services import holidays_api, labs_api
 from utils import operator_log
-from utils.helpers import get_current_kst_time, is_admin
+from utils.helpers import get_current_kst_time, is_admin, time_tag
 from utils.layout_helpers import DISCORD_ERRORS, error_view, info_view, permission_error_view, send_response
 
 logger = get_logger('operator_pick')
@@ -61,6 +61,8 @@ def pick_view(guild: discord.Guild, schedule_mgr) -> LayoutView:
     pick = schedule_mgr.pick
     choices = pick['choices']
     lines = ["## 조 선택"]
+    if not pick['closed']:
+        lines.append(f"### {time_tag(get_current_kst_time().date(), PICK_CLOSE_HOUR)} 마감")
     for letter in pick['groups']:
         lines.append(f"**{letter}조** <@{choices[letter]}>" if letter in choices else f"**{letter}조**")
     waiting = [uid for uid in pick['targets'] if uid not in choices.values()]
@@ -69,8 +71,6 @@ def pick_view(guild: discord.Guild, schedule_mgr) -> LayoutView:
     if pick['reserves']:
         names = ', '.join(_name(guild, schedule_mgr, uid) for uid in pick['reserves'])
         lines.append(f"**예비** {names}")
-    if not pick['closed']:
-        lines.append(f"-# {PICK_CLOSE_HOUR}시 마감")
 
     view = LayoutView(timeout=None)
     buttons = [PickButton(letter, taken=letter in choices) for letter in pick['groups']] + [PickButton(DECLINE)]

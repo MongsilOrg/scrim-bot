@@ -122,7 +122,8 @@ class DashboardAroundNewYearTest(unittest.IsolatedAsyncioTestCase):
             (_at(2027, 1, 1, 22, 30), 1, 2, _at(2027, 1, 2, 17)),
         ):
             with patch.object(views, 'get_current_kst_time', return_value=now):
-                self.assertEqual(views._kst_timestamp(month, day, 17), int(expected.timestamp()), now)
+                view = views.TeamInputView(scrim_day=day, scrim_month=month, scrim_weekday='')
+                self.assertIn(f"<t:{int(expected.timestamp())}:t> 신청 마감", view.children[0].children[0].children[0].content, now)
 
     async def test_rest_day_checks_next_year(self):
         now = _at(2026, 12, 31, 22, 30)

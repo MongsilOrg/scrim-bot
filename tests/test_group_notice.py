@@ -105,7 +105,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.processor.generate_group_image.await_args.kwargs['header'], ImageHeader(
             '12월 28일 월요일 스크림 A조', '포인트제 | 4라운드 | 개최 서버이름', '1라운드 | 날씨 모래바람',
         ))
-        self.assertEqual(texts(view), ['<@&1>\n라이브 서버', '`알파`'])
+        self.assertEqual(texts(view), ['<@&1>\n-# 라이브 서버', '`알파`'])
         self.assertEqual(buttons(view), ['순위표', '로스터 변경'])
 
     async def test_text_replaces_the_header_when_the_image_fails(self):
@@ -113,7 +113,7 @@ class GroupNoticeTest(unittest.IsolatedAsyncioTestCase):
         view = await self._edited(None, datetime(2026, 12, 28, 8, tzinfo=timezone.utc))
 
         self.assertEqual(texts(view)[0], (
-            '## 12월 28일 월요일 스크림 A조\n<@&1>\n라이브 서버\n포인트제 | 4라운드 | 개최 서버이름\n1라운드 | 날씨 모래바람'
+            '## 12월 28일 월요일 스크림 A조\n<@&1>\n-# 라이브 서버\n-# 포인트제 | 4라운드 | 개최 서버이름\n-# 1라운드 | 날씨 모래바람'
         ))
 
     async def test_new_day_notice_does_not_use_the_board_of_the_day_before(self):

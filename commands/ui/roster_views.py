@@ -13,6 +13,7 @@ from utils.layout_helpers import (
     permission_error_view,
     send_response,
     send_error_message,
+    small,
     TimeoutEditView,
 )
 from utils.helpers import is_admin
@@ -92,7 +93,7 @@ def rest_day_guide(team_name: str, user_id: Optional[str] = None, *, preseason: 
         f"{mention}"
         "레이팅컷 기준 조편성까지만 진행합니다.\n"
         f"{inline_code(team_name)} 팀은 사설방을 만든 뒤 양식에 맞춰 경기 결과 CSV를 올려주세요.\n"
-        f"{settings.CUSTOM_GAME_GUIDE_LINK}"
+        f"{small(settings.CUSTOM_GAME_GUIDE_LINK)}"
     )
 
 

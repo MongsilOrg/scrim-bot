@@ -1,4 +1,3 @@
-from datetime import datetime, time
 from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
@@ -24,7 +23,7 @@ from models.team_data_manager import (
     PHASE_ASSIGNED, PHASE_CANCELLED, PHASE_CLOSED, PHASE_OPEN,
 )
 from models.warning_manager import MASTERS_NOT_DEDUCTED
-from utils.helpers import KST, get_current_kst_time, get_team_members, is_admin, resolve_scrim_date
+from utils.helpers import get_current_kst_time, get_team_members, is_admin, resolve_scrim_date, time_tag
 
 from .modals import TeamEditModal, TeamModal
 
@@ -49,22 +48,17 @@ MMR_IMAGE_FILENAME = 'mmr_table.png'
 PHASE_COLOR = {PHASE_ASSIGNED: Color.blue(), PHASE_CANCELLED: Color.greyple(), PHASE_CLOSED: Color.greyple()}
 
 
-def dashboard_status_line(phase: str, team_count: int, deadline: int) -> str:
+def dashboard_status_line(phase: str, team_count: int, deadline: str) -> str:
     if phase == PHASE_ASSIGNED:
         return "### 조편성 완료"
     if phase == PHASE_CANCELLED:
         return "### 팀 부족으로 취소"
     if phase == PHASE_CLOSED:
         return f"### 신청 마감, {team_count}팀"
-    line = f"### <t:{deadline}:t> 신청 마감, 현재 {team_count}팀"
+    line = f"### {deadline} 신청 마감, 현재 {team_count}팀"
     if team_count >= settings.TEAMS_PER_GROUP:
         return line
     return f"{line}\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
-
-
-def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
-    scrim_date = resolve_scrim_date(month, day, get_current_kst_time().date())
-    return int(datetime.combine(scrim_date, time(hour, minute), tzinfo=KST).timestamp())
 
 
 def my_sanctions_view(summary: dict) -> LayoutView:
@@ -115,17 +109,15 @@ class TeamInputView(LayoutView):
         scrim_label = "자율 스크림" if is_rest_day else "스크림"
         # 휴대폰에서 관리 버튼 옆 제목이 한 줄에 들어가도록 짧은 날짜 형식을 씀
         title = f"{scrim_month}/{scrim_day} ({scrim_weekday[:1]}) {scrim_label}"
-        def at(hour: int, minute: int = 0) -> int:
-            return _kst_timestamp(scrim_month, scrim_day, hour, minute)
-
-        deadline = at(settings.TEAM_REGISTRATION_DEADLINE_HOUR)
+        scrim_date = resolve_scrim_date(scrim_month, scrim_day, get_current_kst_time().date())
+        deadline = time_tag(scrim_date, settings.TEAM_REGISTRATION_DEADLINE_HOUR)
         steps = []
         if phase == PHASE_OPEN:
-            steps.append(f"<t:{deadline}:t> 조편성")
+            steps.append(f"{deadline} 조편성")
         if phase != PHASE_CANCELLED:
             if is_rest_day:
-                steps.append(f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료")
-            steps.append(f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작")
+                steps.append(f"{time_tag(scrim_date, 19, 55)} 지정된 팀 방 설정 완료")
+            steps.append(f"{time_tag(scrim_date, settings.SCRIM_START_HOUR)} 스크림 시작")
 
         notes = [f"{settings.TOTAL_ROUNDS}라운드", operate] if phase != PHASE_CANCELLED else []
         notes.append(settings.ANNOUNCEMENT_MESSAGE)
@@ -134,7 +126,7 @@ class TeamInputView(LayoutView):
         note_line = ", ".join(note for note in notes if note)
         schedule_lines = [
             ", ".join(steps),
-            "" if phase == PHASE_OPEN else f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작",
+            "" if phase == PHASE_OPEN else f"{time_tag(scrim_date, settings.NEXT_SCRIM_OPEN_HOUR)} 다음 스크림 신청 시작",
             small(note_line) if note_line else "",
         ]
         schedule = "\n".join(line for line in schedule_lines if line)
