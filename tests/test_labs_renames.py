@@ -105,7 +105,7 @@ class CheckTest(RenamesCase):
 class RefreshTest(RenamesCase):
     def setUp(self):
         super().setUp()
-        self.copy['renames'] = [{'id': '2', 'from': '옛이름', 'to': '새이름'}]
+        self.copy['renames'] = [{'id': '2', 'from': '옛이름', 'to': '새이름', 'at': 1796457600000}]
 
     def test_linked_name_is_replaced(self):
         entry = {'team_name': '팀', 'players': ['가', '옛이름'], 'staff': [], 'accounts': {'옛이름': ['2']}}
@@ -126,7 +126,7 @@ class RefreshTest(RenamesCase):
 
     def test_person_who_went_back_keeps_the_old_name(self):
         self._history(
-            row('2026-12-01T17:00:00+09:00', [('1', [('새이름', '2')])]),
+            row('2026-12-05T17:00:00+09:00', [('1', [('옛이름', '2')])]),
             row('2026-12-09T17:00:00+09:00', [('1', [('옛이름', '2')])]),
         )
         entry = {'players': ['옛이름'], 'staff': [], 'accounts': {'옛이름': ['2']}}

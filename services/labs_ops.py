@@ -83,8 +83,8 @@ def fresh() -> bool:
 
 
 def renames() -> List[dict]:
-    """같은 게임 계정으로 확인된 닉네임 변경 목록. id는 디스코드 계정"""
-    return [r for r in _rows('renames') or [] if all(isinstance(r.get(k), str) for k in ('id', 'from', 'to'))]
+    """같은 게임 계정으로 확인된 닉네임 변경 목록. id는 디스코드 계정, at은 이전 닉네임으로 마지막에 신청한 시각(ms)"""
+    return [r for r in _rows('renames') or [] if all(isinstance(r.get(k), str) for k in ('id', 'from', 'to')) and isinstance(r.get('at'), int)]
 
 
 def free_days() -> Set[str]:

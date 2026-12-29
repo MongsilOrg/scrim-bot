@@ -92,25 +92,21 @@ def refresh(applicant_id: str, entry: dict) -> dict:
 
 
 def _refresh(applicant_id: str, entry: dict) -> dict:
-    renamed = {(r['id'], normalize_nickname_for_comparison(r['from'])): r['to'] for r in labs_ops.renames()}
+    renamed = {(r['id'], normalize_nickname_for_comparison(r['from'])): r for r in labs_ops.renames()}
     if not renamed or not entry:
         return entry
     used = history().names
-
-    def returned(user_id: str, old: str, new: str) -> bool:
-        # 이전 닉네임으로 되돌아온 사람은 새 닉네임보다 이전 닉네임을 나중에 씀
-        names = used.get(user_id, {})
-        return names.get(old, ('', 0))[1] > names.get(normalize_nickname_for_comparison(new), ('', 0))[1] > 0
-
     taken = {normalize_nickname_for_comparison(name) for part in ('players', 'staff') for name in entry.get(part) or []}
 
     def latest(name: str) -> str:
         user_id, key = _account(applicant_id, entry, name), normalize_nickname_for_comparison(name)
-        new = renamed.get((user_id, key))
-        if new and returned(user_id, key, new):
+        found = renamed.get((user_id, key))
+        # 확인한 뒤 다시 이전 닉네임으로 신청한 사람은 그 닉네임으로 되돌아온 것
+        if not found or used.get(user_id, {}).get(key, ('', 0))[1] > found['at']:
             return name
+        new = found['to']
         # 새 닉네임이 이미 명단에 있으면 같은 이름이 두 번 들어감
-        return new if new and normalize_nickname_for_comparison(new) not in taken else name
+        return new if normalize_nickname_for_comparison(new) not in taken else name
 
     return {**entry, **{part: [latest(name) for name in entry.get(part) or []] for part in ('players', 'staff')}}
 
