@@ -107,7 +107,7 @@ class DiscordService:
             logger.error(f"[Discord] 조별 역할을 찾을 수 없음 - 역할: {group_letter}조")
         lines = [role_mention, small(operate)]
         if not has_image:
-            lines = [f"## {header.title}", *lines, *(small(text) for text in (header.info, header.weather) if text)]
+            lines = [f"## {header.title}", *lines, small(header.info), small(header.weather)]
 
         guide = ''
         if rest and rest.get('is_rest_day') and group:

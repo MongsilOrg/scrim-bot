@@ -36,7 +36,7 @@ def inline_code(text: str) -> str:
 
 
 def small(text: str) -> str:
-    return "\n".join(f"-# {line}" for line in text.split("\n"))
+    return "\n".join(f"-# {line}" for line in text.split("\n") if line)
 
 
 def _heading(title: str, description: str) -> str:

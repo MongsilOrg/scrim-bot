@@ -123,11 +123,10 @@ class TeamInputView(LayoutView):
         notes.append(settings.ANNOUNCEMENT_MESSAGE)
         if is_rest_day:
             notes.append(settings.CUSTOM_GAME_GUIDE_LINK)
-        note_line = ", ".join(note for note in notes if note)
         schedule_lines = [
             ", ".join(steps),
             "" if phase == PHASE_OPEN else f"{time_tag(scrim_date, settings.NEXT_SCRIM_OPEN_HOUR)} 다음 스크림 신청 시작",
-            small(note_line) if note_line else "",
+            small(", ".join(note for note in notes if note)),
         ]
         schedule = "\n".join(line for line in schedule_lines if line)
 
