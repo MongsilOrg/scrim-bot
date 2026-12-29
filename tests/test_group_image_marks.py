@@ -2,8 +2,7 @@ import re
 import unittest
 
 from models.team_data import TeamData
-from services import image_generator
-from services.image_generator import IMAGE_HEIGHT, ImageGenerator, ImageHeader, _choose_layout, _layout_height, _rows_html, _split
+from services.image_generator import ImageGenerator, ImageHeader, _list_html, _rows_html
 
 
 def _row(team, marks=None):
@@ -57,37 +56,49 @@ class MmrListTest(unittest.TestCase):
         return ImageGenerator._create_mmr_html_template(
             self._teams(count), set(), server_info={'is_tournament': False}, **options)
 
-    def test_few_teams_are_one_table_with_column_names(self):
-        html = self._html(9)
+    def test_every_team_is_one_row_in_rank_order(self):
+        for count in (1, 8, 23, 40):
+            html = self._html(count)
+            ranks = [int(rank) for rank in re.findall(r'<td class="rank">(\d+)<', html)]
+            self.assertEqual(ranks, list(range(1, count + 1)))
+            self.assertEqual(html.count('<tr class="row">'), count)
 
-        self.assertEqual(html.count('<tr class="row">'), 9)
-        self.assertIn('>MMR</th>', html)
-        self.assertIn(f'font-size: {image_generator.TEAM_FONT}.0px', html)
+    def test_line_is_drawn_between_every_eight_teams(self):
+        for count, lines in ((1, 0), (8, 0), (9, 1), (16, 1), (17, 2), (24, 2), (32, 3)):
+            html = self._html(count)
+            self.assertEqual(html.count('<tr class="cut">'), lines, count)
+            for below in re.findall(r'<tr class="cut">.*?</tr><tr class="row"><td class="rank">(\d+)<', html):
+                self.assertEqual(int(below) % 8, 1)
 
-    def test_many_teams_are_split_into_columns_in_rank_order(self):
-        html = self._html(20)
+    def test_rows_are_lower_only_above_24_teams(self):
+        self.assertIn('height: 36px', self._html(24))
+        self.assertIn('height: 30px', self._html(25))
 
-        self.assertEqual(html.count('class="card"'), 20)
-        ranks = [int(rank) for rank in re.findall(r'class="rank">(\d+)<', html)]
-        self.assertEqual(ranks, list(range(1, 21)))
-        self.assertEqual(html.count('class=gap'), 1)
+    def test_shorter_mmr_keeps_the_place_of_its_digits(self):
+        teams = [(n, TeamData(name=n, players=['a1'], mmr=mmr)) for n, mmr in (('가', 9014), ('나', 980))]
+        for table in (_list_html, _rows_html):
+            html = table(ImageGenerator._team_texts(teams, set(), None))
+            digits = [''.join(re.findall(r'class="digit">(.)<', cell))
+                      for cell in re.findall(r'<td class="mmr">.*?</td>', html)]
+            self.assertEqual(digits, ['9014', ' 980'])
 
-    def test_columns_are_split_where_the_tallest_is_shortest(self):
-        self.assertEqual(_split([3, 1, 1, 1, 1, 1], 2), [(0, 2), (2, 6)])
-        self.assertEqual(_split([1] * 6, 3), [(0, 2), (2, 4), (4, 6)])
+    def test_seed_and_staff_have_their_own_columns(self):
+        seeded = TeamData(name='알파', players=['a1'], staff=['코치', '분석'])
+        seeded.is_seed, seeded.seed_name = True, 'A&B'
+        unnamed = TeamData(name='베타', players=['b1'])
+        unnamed.is_seed = True
+        teams = [(t.name, t) for t in (seeded, unnamed, TeamData(name='감마', players=['c1']))]
+        html = _list_html(ImageGenerator._team_texts(teams, set(), None))
 
-    def test_layout_fits_the_height_discord_shows_without_shrinking(self):
-        for count in range(1, 44):
-            teams = ImageGenerator._team_texts(self._teams(count), set(), None)
-            columns, scale = _choose_layout(teams)
-            self.assertLessEqual(_layout_height(teams, columns, scale), IMAGE_HEIGHT, count)
-            self.assertGreaterEqual(scale, 1 if count <= 10 else 0.5, count)
+        self.assertEqual(re.findall(r'<td class="seed">(.*?)</td>', html), ['A&amp;B', '시드', ''])
+        self.assertEqual(html.count('>코치<'), 1)
+        self.assertNotIn('스태프 ', html)
 
-    def test_group_image_stays_one_table(self):
+    def test_group_image_has_no_line_between_teams(self):
         html = self._html(20, header=ImageHeader('A조'))
 
         self.assertEqual(html.count('<tr class="row">'), 20)
-        self.assertNotIn('class="card"', html)
+        self.assertNotIn('<tr class="cut">', html)
 
     def test_mmr_is_shown_without_decimals(self):
         teams = {'가': TeamData(name='가', players=['a'], mmr=7421.67), '나': TeamData(name='나', players=['a'])}

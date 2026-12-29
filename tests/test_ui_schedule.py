@@ -110,7 +110,7 @@ class ScheduleImageTest(unittest.TestCase):
             week = mgr.get_week_status([("e", "Eve")], {0: {"A": ["a"]}})
         html = ImageGenerator._create_schedule_html(week)
 
-        for part in ("월 11/23", '<span class="group">A조</span> <span>&lt;Al&gt;</span>', "자율 진행", "Dan: 출장", "미응답", "Eve"):
+        for part in ("월 11/23", '<span class="group">A조</span> &lt;Al&gt;</td>', "자율 진행", "Dan: 출장", "미응답", "Eve"):
             self.assertIn(part, html)
         self.assertNotIn("없음", html)
         self.assertEqual(html.count("<tr"), 2 + 3 + 2)

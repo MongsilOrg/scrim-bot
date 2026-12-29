@@ -10,153 +10,147 @@
     }}
     body {{
         font-family: Pretendard, NanumGothic, sans-serif;
-        font-size: {font_size}px;
-        line-height: 1.12;
-        background-color: #181a22;
-        color: #f7f8fa;
+        line-height: 1.2;
+        background-color: #1b1d23;
+        color: #d4d6dc;
     }}
     table {{
         width: 100%;
         border-collapse: collapse;
         table-layout: fixed;
-        font-size: inherit;
         line-height: inherit;
         color: inherit;
     }}
     td, th {{
+        padding: 5px 12px 5px 0;
         text-align: left;
         vertical-align: middle;
+        font-weight: normal;
     }}
     .title {{
-        padding: 24px {side}px 0;
-        background-color: #2c303d;
-        font-weight: 800;
-        font-family: PretendardExtraBold, NanumGothic, sans-serif;
-        font-size: 48px;
+        padding: 22px 28px 0;
+        background-color: #2b3442;
+        color: #eceef2;
+        font-weight: 700;
+        font-family: PretendardBold, NanumGothic, sans-serif;
+        font-size: 36px;
     }}
     .info {{
-        background-color: #2c303d;
-        color: #c4c6cb;
-        font-size: 32px;
+        background-color: #2b3442;
+        color: #b9bec9;
+        font-size: 24px;
     }}
     .info td {{
-        padding: 5px {side}px 6px;
+        padding: 6px 28px 6px;
     }}
     .info .weather {{
         width: 460px;
         text-align: right;
     }}
-    .mmr-table {{
-        margin-bottom: 8px;
-    }}
     .columns {{
-        background-color: #2c303d;
-        color: #c4c6cb;
+        background-color: #2b3442;
+        color: #b9bec9;
     }}
-    .columns th {{
-        height: 1.7em;
-        font-weight: normal;
+    .row:nth-child(even) {{
+        background-color: #1b1d23;
     }}
-    .row td {{
-        padding-top: 0.3em;
-        padding-bottom: 0.3em;
-        border-top: 2px solid #2a2c33;
+    .row:nth-child(odd) {{
+        background-color: #22252c;
     }}
-    .mmr-table .rank {{
-        width: {rank_width}px;
-        padding-left: {side}px;
+    .group {{
+        font-size: 26px;
     }}
-    .mmr-table .name {{
-        width: {name_width}px;
-        padding-right: 0.8em;
+    .group .columns th {{
+        height: 46px;
+        font-size: 22px;
     }}
-    .mmr-table .members {{
-        padding-right: 0.8em;
+    .group .row td {{
+        height: 82px;
     }}
-    .mmr-table .mmr {{
-        width: {mmr_width}px;
-        padding-right: {side}px;
+    .group .rank {{
+        width: 80px;
+        padding-left: 28px;
     }}
-    .cards {{
-        margin: 6px {side}px 10px;
-        width: {cards_width}px;
+    .group .name {{
+        width: 350px;
     }}
-    .cards td {{
-        vertical-align: top;
+    .group .mmr {{
+        width: 120px;
     }}
-    .cards .gap {{
-        width: 1.3em;
+    .group .seed, .group .staff {{
+        margin-top: 3px;
+        font-size: 21px;
     }}
-    .card {{
-        position: relative;
-        padding: 0.16em 0 0.16em 1.7em;
-        border-top: 2px solid #2a2c33;
+    .list {{
+        font-size: 20px;
     }}
-    .card:first-child {{
-        border-top: 0;
+    .list .columns th {{
+        height: 38px;
+        font-size: 18px;
     }}
-    .card .rank, .card .mmr {{
-        position: absolute;
-        top: 0.16em;
-        left: 0;
+    .list .row td {{
+        height: {list_row_height}px;
+        padding-top: 3px;
+        padding-bottom: 3px;
     }}
-    .card .mmr {{
-        left: auto;
-        right: 0;
-        width: 2.6em;
+    .list .rank {{
+        width: 54px;
+        padding-left: 18px;
     }}
-    .card .top {{
-        padding-right: 2.8em;
+    .list .name {{
+        width: 222px;
     }}
-    .rank, .team, .mmr, .joined {{
-        font-weight: 700;
-        font-family: PretendardBold, NanumGothic, sans-serif;
+    .list .seeds {{
+        width: 246px;
     }}
-    .rank {{
-        color: #8b8e98;
+    .list .mmr {{
+        width: 74px;
     }}
-    .people {{
-        font-size: 0.95em;
+    .list .staffs {{
+        width: 328px;
     }}
-    .chunk, .seed, .mmr {{
+    .list .seed, .list .staff {{
+        font-size: 17px;
+    }}
+    .cut td {{
+        height: 3px;
+        padding: 0;
+        background-color: #d05c5c;
+    }}
+    .chunk, .team, .seed, .mmr {{
         white-space: nowrap;
     }}
-    .separator {{
-        color: #a9acb6;
-    }}
-    .staff {{
-        color: #c4c6cb;
+    .rank, .separator {{
+        color: #7f838e;
     }}
     .separator {{
-        font-weight: normal;
-        font-family: Pretendard, NanumGothic, sans-serif;
+        margin-left: 0.06em;
     }}
-    .seed, .staff {{
-        font-size: 0.76em;
-    }}
-    .top .team {{
-        margin-right: 0.35em;
+    .team {{
+        color: #eceef2;
     }}
     .seed {{
-        color: #f0c468;
+        color: #b8a06a;
     }}
-    .joined {{
-        color: #5dd28c;
+    .staff {{
+        color: #9498a3;
     }}
     .mmr {{
         color: {accent_color};
     }}
     .columns .mmr {{
         color: inherit;
-        font-weight: normal;
-        font-family: inherit;
+    }}
+    .joined {{
+        color: #7cc795;
     }}
     .digit {{
         display: inline-block;
-        width: 0.64em;
+        width: 0.62em;
+        text-align: center;
     }}
     .unknown {{
-        color: #ff6b6b;
+        color: #dd7f7f;
     }}
 </style>
 </head>
