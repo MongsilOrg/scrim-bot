@@ -115,16 +115,17 @@ async def _render_team_image(team_data_manager, teams: dict, info: dict) -> byte
 
 def _mmr_status(team_data_manager) -> str:
     updated = team_data_manager._last_success_at
-    parts = []
+    parts = ["팀 MMR"]
     if updated:
         same_day = datetime.fromtimestamp(updated, KST).date() == get_current_kst_time().date()
         parts.append(f"마지막 갱신 <t:{updated}:{'t' if same_day else 'f'}>")
     if team_data_manager.is_maintenance:
         parts.append("서버 점검 중")
-    status = ", ".join(parts) or "MMR을 확인하고 있습니다."
+    elif not updated:
+        parts.append("확인 중")
     if team_data_manager.mmr_fail_count and not team_data_manager.is_maintenance:
-        status += f"\n{team_data_manager.mmr_fail_count}개 팀 MMR 갱신 실패"
-    return status
+        parts.append(f"{team_data_manager.mmr_fail_count}개 팀 갱신 실패")
+    return ", ".join(parts)
 
 
 def _mmr_text(teams: dict, unverified_teams: set) -> str:

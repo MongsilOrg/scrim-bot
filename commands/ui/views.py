@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Dict, Optional
 import discord
 from discord import ButtonStyle, Color, SelectOption
 from discord.ui import (
-    ActionRow, Button, Container, LayoutView, MediaGallery, Section, Select, Separator, TextDisplay,
+    ActionRow, Button, Container, LayoutView, MediaGallery, Section, Select, TextDisplay,
 )
 
 from bot.manager import BotManager
@@ -16,6 +16,7 @@ from utils.layout_helpers import (
     send_response,
     send_error_message,
     format_kr_date,
+    small,
 )
 from commands.team_pipeline import recall_failed_input, schedule_mmr_refresh
 from models import user_team_cache
@@ -48,16 +49,17 @@ MMR_IMAGE_FILENAME = 'mmr_table.png'
 PHASE_COLOR = {PHASE_ASSIGNED: Color.blue(), PHASE_CANCELLED: Color.greyple(), PHASE_CLOSED: Color.greyple()}
 
 
-def dashboard_status_line(phase: str, team_count: int) -> str:
+def dashboard_status_line(phase: str, team_count: int, deadline: int) -> str:
     if phase == PHASE_ASSIGNED:
-        return "조편성을 마쳤습니다."
+        return "### 조편성 완료"
     if phase == PHASE_CANCELLED:
-        return "팀 부족으로 취소되었습니다."
+        return "### 팀 부족으로 취소"
     if phase == PHASE_CLOSED:
-        return "신청이 마감되었습니다."
+        return f"### 신청 마감, {team_count}팀"
+    line = f"### <t:{deadline}:t> 신청 마감, 현재 {team_count}팀"
     if team_count >= settings.TEAMS_PER_GROUP:
-        return f"{team_count}팀이 신청했습니다."
-    return f"{team_count}팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
+        return line
+    return f"{line}\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다."
 
 
 def _kst_timestamp(month: int, day: int, hour: int, minute: int = 0) -> int:
@@ -117,36 +119,36 @@ class TeamInputView(LayoutView):
             return _kst_timestamp(scrim_month, scrim_day, hour, minute)
 
         deadline = at(settings.TEAM_REGISTRATION_DEADLINE_HOUR)
-        deadline_line = f"**<t:{deadline}:t> 신청 마감**, 조편성\n"
-        start_line = f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작, {settings.TOTAL_ROUNDS}라운드\n"
-        open_line = f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작"
-        setup_line = f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료\n" if is_rest_day else ""
-        schedule = open_line
-        if phase != PHASE_CANCELLED:
-            schedule = setup_line + start_line + schedule
-            if operate:
-                schedule += f"\n{operate}"
+        steps = []
         if phase == PHASE_OPEN:
-            schedule = deadline_line + schedule
+            steps.append(f"<t:{deadline}:t> 조편성")
+        if phase != PHASE_CANCELLED:
+            if is_rest_day:
+                steps.append(f"<t:{at(19, 55)}:t> 지정된 팀 방 설정 완료")
+            steps.append(f"<t:{at(settings.SCRIM_START_HOUR)}:t> 스크림 시작")
+
+        notes = [f"{settings.TOTAL_ROUNDS}라운드", operate] if phase != PHASE_CANCELLED else []
+        notes.append(settings.ANNOUNCEMENT_MESSAGE)
+        if is_rest_day:
+            notes.append(settings.CUSTOM_GAME_GUIDE_LINK)
+        note_line = ", ".join(note for note in notes if note)
+        schedule_lines = [
+            ", ".join(steps),
+            "" if phase == PHASE_OPEN else f"<t:{at(settings.NEXT_SCRIM_OPEN_HOUR)}:t> 다음 스크림 신청 시작",
+            small(note_line) if note_line else "",
+        ]
+        schedule = "\n".join(line for line in schedule_lines if line)
 
         # 운영진만 쓰는 버튼이라 참가자 버튼 줄과 떼어 휴대폰에서도 3개가 한 줄에 남게 함
         self.manage_button = Button(label="관리", style=ButtonStyle.secondary, custom_id="scrim_dashboard_manage")
         self.manage_button.callback = self.manage_callback
         children = [
             Section(
-                TextDisplay(content=f"## {title}\n{dashboard_status_line(phase, team_count)}"),
+                TextDisplay(content=f"## {title}\n{dashboard_status_line(phase, team_count, deadline)}"),
                 accessory=self.manage_button,
             ),
             TextDisplay(content=schedule),
         ]
-
-        announcement_lines = []
-        if settings.ANNOUNCEMENT_MESSAGE:
-            announcement_lines.append(settings.ANNOUNCEMENT_MESSAGE)
-        if is_rest_day:
-            announcement_lines.append(settings.CUSTOM_GAME_GUIDE_LINK)
-        if announcement_lines:
-            children.append(TextDisplay(content="\n".join(announcement_lines)))
 
         # 고정 custom_id가 아니면 갱신마다 라우팅 키가 바뀌어 편집 직전 클릭이 실패
         registration_open = phase == PHASE_OPEN
@@ -168,8 +170,7 @@ class TeamInputView(LayoutView):
         children.append(ActionRow(self.add_team_button, self.cancel_team_button, self.my_sanctions_button))
         if mmr_status:
             children += [
-                Separator(),
-                TextDisplay(content=f"### 팀 MMR\n{mmr_status}"),
+                TextDisplay(content=small(mmr_status)),
                 TextDisplay(content=mmr_text) if mmr_text
                 else MediaGallery(discord.MediaGalleryItem(media=f"attachment://{MMR_IMAGE_FILENAME}")),
             ]

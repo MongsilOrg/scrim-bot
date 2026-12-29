@@ -64,10 +64,10 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_status_line_per_phase(self):
         expected = {
-            PHASE_OPEN: f"5팀이 신청했습니다.\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다.",
-            PHASE_CLOSED: "신청이 마감되었습니다.",
-            PHASE_ASSIGNED: "조편성을 마쳤습니다.",
-            PHASE_CANCELLED: "팀 부족으로 취소되었습니다.",
+            PHASE_OPEN: f" 신청 마감, 현재 5팀\n{settings.TEAMS_PER_GROUP}팀 미만이면 스크림이 취소됩니다.",
+            PHASE_CLOSED: "### 신청 마감, 5팀",
+            PHASE_ASSIGNED: "### 조편성 완료",
+            PHASE_CANCELLED: "### 팀 부족으로 취소",
         }
         for phase, line in expected.items():
             with self.subTest(phase):
@@ -76,18 +76,21 @@ class DashboardViewTest(unittest.TestCase):
 
     def test_cancel_warning_only_below_group_size(self):
         full = "\n".join(_collect_text_contents(self._view(PHASE_OPEN, team_count=settings.TEAMS_PER_GROUP)))
-        self.assertIn(f"{settings.TEAMS_PER_GROUP}팀이 신청했습니다.", full)
+        self.assertIn(f"현재 {settings.TEAMS_PER_GROUP}팀", full)
         self.assertNotIn("미만이면", full)
 
     def test_schedule_uses_discord_timestamps(self):
         body = "\n".join(_collect_text_contents(self._view(PHASE_OPEN)))
-        self.assertRegex(body, r"\*\*<t:\d+:t> 신청 마감\*\*, 조편성\n")
+        self.assertRegex(body, r"### <t:\d+:t> 신청 마감, 현재 0팀\n")
+        self.assertRegex(body, r"<t:\d+:t> 조편성, <t:\d+:t> 스크림 시작\n")
+        self.assertNotIn("다음 스크림", body)
 
     def test_schedule_hides_passed_steps(self):
         for phase, shown in ((PHASE_CLOSED, True), (PHASE_ASSIGNED, True), (PHASE_CANCELLED, False)):
             with self.subTest(phase):
                 body = "\n".join(_collect_text_contents(self._view(phase)))
-                self.assertNotIn("신청 마감", body)
+                self.assertNotIn("> 신청 마감", body)
+                self.assertNotIn("> 조편성", body)
                 self.assertEqual("스크림 시작" in body, shown)
                 self.assertIn("다음 스크림 신청 시작", body)
 

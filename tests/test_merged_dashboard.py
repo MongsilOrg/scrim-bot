@@ -91,18 +91,17 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
         parts = await self._refresh()
         self.assertEqual([kind for kind, _ in parts], ['text', 'text', 'buttons', 'text', 'image'])
         self.assertEqual(parts[2][1], ['신청 및 수정', '취소', '내 제재'])
-        self.assertEqual(parts[3][1], f'### 팀 MMR\n마지막 갱신 <t:{UPDATED}:t>')
+        self.assertEqual(parts[3][1], f'-# 팀 MMR, 마지막 갱신 <t:{UPDATED}:t>')
         body = '\n'.join(text for kind, text in parts if kind == 'text')
         self.assertEqual(body.count(INFO['operate']), 1)
         self.assertEqual(self._sent()['attachments'][0].fp.read(), b'png')
 
-    async def test_announcement_link_stays_between_the_schedule_and_the_buttons(self):
+    async def test_conditions_and_the_announcement_link_share_the_small_line(self):
         link = '[대회 일정](https://example.com/schedule)'
         with mock.patch.object(scrim.settings, 'ANNOUNCEMENT_MESSAGE', link):
             parts = await self._refresh()
-        self.assertEqual([kind for kind, _ in parts], ['text', 'text', 'text', 'buttons', 'text', 'image'])
-        self.assertIn('신청 마감', parts[1][1])
-        self.assertEqual(parts[2][1], link)
+        self.assertEqual([kind for kind, _ in parts], ['text', 'text', 'buttons', 'text', 'image'])
+        self.assertEqual(parts[1][1].split('\n')[-1], f"-# {scrim.settings.TOTAL_ROUNDS}라운드, {INFO['operate']}, {link}")
 
     async def test_update_time_of_the_day_before_shows_the_date(self):
         self.now = datetime(2026, 12, 30, 0, 5, tzinfo=KST)
@@ -117,9 +116,9 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_shows_maintenance_and_failures(self):
         self.tdm.mmr_fail_count = 2
-        self.assertIn('2개 팀 MMR 갱신 실패', (await self._refresh())[3][1])
+        self.assertIn('2개 팀 갱신 실패', (await self._refresh())[3][1])
         self.tdm.is_maintenance = True
-        self.assertEqual((await self._refresh())[3][1], f'### 팀 MMR\n마지막 갱신 <t:{UPDATED}:t>, 서버 점검 중')
+        self.assertEqual((await self._refresh())[3][1], f'-# 팀 MMR, 마지막 갱신 <t:{UPDATED}:t>, 서버 점검 중')
 
     async def test_image_stays_after_the_assignment(self):
         self.tdm.registration_phase.return_value = PHASE_ASSIGNED
@@ -195,7 +194,7 @@ class MergedDashboardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(most, 1)
         self.assertEqual(counts[-1], 31)
         self.assertLess(len(counts), 15)
-        self.assertIn('31팀이 신청했습니다.', _parts(self._sent()['view'])[0][1])
+        self.assertIn('현재 31팀', _parts(self._sent()['view'])[0][1])
 
 
 class RejectedEditTest(unittest.IsolatedAsyncioTestCase):
