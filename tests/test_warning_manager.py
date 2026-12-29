@@ -8,7 +8,6 @@ from unittest import mock
 
 from models import warning_manager as wm_module
 from models.warning_manager import WarningManager
-from services import notion_api
 
 
 class MatchesTargetTest(unittest.TestCase):
@@ -228,99 +227,6 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([c.args for c in self.extend.await_args_list], [('2026-08-09',), ('2026-08-11',)])
         self.assertEqual(self._read_state(), '2026-08-10')
-
-
-def notion_row(start, end, tags):
-    return {
-        'properties': {
-            '날짜': {'date': {'start': start, 'end': end}},
-            '태그': {'multi_select': [{'name': t} for t in tags]},
-        }
-    }
-
-
-class GetMastersDatesTest(unittest.TestCase):
-    def _mock_response(self, results, **extra):
-        res = mock.Mock()
-        res.raise_for_status = mock.Mock()
-        res.json.return_value = {'results': results, **extra}
-        return res
-
-    def test_only_tournament_rows_counted(self):
-        results = [
-            notion_row('2026-08-11', '2026-08-11', ['마스터즈']),
-            notion_row('2026-08-11', '2026-08-11', ['9.0']),
-            notion_row('2026-08-11', '2026-08-11', ['KEL', '결승']),
-            notion_row('2026-08-11', '2026-08-11', []),
-            notion_row('2026-08-12', '2026-08-12', ['9.0', '결승']),
-        ]
-        with mock.patch(
-            'services.notion_api.requests.post',
-            return_value=self._mock_response(results),
-        ):
-            days = notion_api.get_masters_dates(
-                date(2026, 8, 10), date(2026, 8, 12)
-            )
-
-        self.assertEqual(days, {date(2026, 8, 11), date(2026, 8, 12)})
-
-    def test_multi_day_rows_clipped_to_range(self):
-        results = [
-            notion_row('2026-08-08', '2026-08-11', ['마스터즈']),
-            notion_row('2026-08-12', '2026-08-20', ['결승']),
-            notion_row('2026-08-20', '2026-08-25', ['대회']),
-        ]
-        with mock.patch(
-            'services.notion_api.requests.post',
-            return_value=self._mock_response(results),
-        ):
-            days = notion_api.get_masters_dates(
-                date(2026, 8, 10), date(2026, 8, 12)
-            )
-
-        self.assertEqual(
-            days, {date(2026, 8, 10), date(2026, 8, 11), date(2026, 8, 12)}
-        )
-
-    def test_http_failure_propagates(self):
-        # 호출부가 예외를 받아야 다음 주기에 재시도
-        with mock.patch(
-            'services.notion_api.requests.post',
-            side_effect=ConnectionError('notion down'),
-        ):
-            with self.assertRaises(ConnectionError):
-                notion_api.get_masters_dates(date(2026, 8, 10), date(2026, 8, 12))
-
-    def test_http_error_status_propagates(self):
-        res = mock.Mock()
-        res.raise_for_status.side_effect = RuntimeError('HTTP 500')
-        with mock.patch(
-            'services.notion_api.requests.post', return_value=res
-        ):
-            with self.assertRaises(RuntimeError):
-                notion_api.get_masters_dates(date(2026, 8, 10), date(2026, 8, 12))
-
-    def test_pagination_follows_next_cursor(self):
-        page1 = self._mock_response(
-            [notion_row('2026-08-10', '2026-08-10', ['마스터즈'])],
-            has_more=True, next_cursor='cur123',
-        )
-        page2 = self._mock_response(
-            [notion_row('2026-08-11', '2026-08-11', ['결승'])],
-        )
-        with mock.patch(
-            'services.notion_api.requests.post', side_effect=[page1, page2]
-        ) as post:
-            days = notion_api.get_masters_dates(
-                date(2026, 8, 10), date(2026, 8, 12)
-            )
-
-        self.assertEqual(days, {date(2026, 8, 10), date(2026, 8, 11)})
-        self.assertEqual(post.call_count, 2)
-        first_body = post.call_args_list[0].kwargs['json']
-        second_body = post.call_args_list[1].kwargs['json']
-        self.assertNotIn('start_cursor', first_body)
-        self.assertEqual(second_body['start_cursor'], 'cur123')
 
 
 if __name__ == '__main__':

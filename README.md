@@ -73,5 +73,3 @@ python main.py
 | LABS_OPS_PATH | 선택 | Labs 운영 화면에서 받은 시드팀, 테스트 계정, 제재, 대회 일정 사본 파일 경로.<br>기본값 `data/labs_ops.json` |
 | LABS_LOGS_PATH | 선택 | Labs로 보내기 전인 기록 파일 경로.<br>기본값 `data/labs_logs.json` |
 | SENTRY_DSN | 선택 | Sentry 에러 추적 DSN |
-| NOTION_TOKEN | 선택 | 서버 상태 조회용 Notion 토큰 |
-| NOTION_DATABASE_ID | 선택 | 일정 조회용 Notion 데이터베이스 ID |
