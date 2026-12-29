@@ -17,7 +17,7 @@ from models.scrim_orchestrator import (
 from models.team_data_manager import WEEKDAY_NAMES, set_dashboard_refresh_hook
 from services.holidays_api import get_rest_day_info
 from services.image_generator import ImageGenerator, mmr_label
-from services.notion_api import get_server_info
+from services.scrim_calendar import get_server_info
 from utils.helpers import KST, get_current_kst_time, get_next_scrim_date, resolve_scrim_date
 from utils.layout_helpers import DISCORD_ERRORS, inline_code, is_temporary, upsert_persistent_message
 
@@ -159,7 +159,7 @@ async def _edit_scrim_dashboard(channel: discord.TextChannel) -> None:
     scrim_date = resolve_scrim_date(scrim_month, scrim_day, get_current_kst_time().date())
     scrim_is_rest_day = bool(scrim_date) and (await get_rest_day_info(scrim_date))["is_rest_day"]
 
-    info = await asyncio.to_thread(get_server_info)
+    info = get_server_info()
     # 이미지를 그리는 동안 바뀐 팀은 다음 갱신에서 처리하도록 표시를 먼저 지움
     team_data_manager._mmr_dirty = False
     teams = dict(team_data_manager.teams)

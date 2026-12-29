@@ -13,7 +13,7 @@ from utils.layout_helpers import warning_view
 
 from services import alerts
 from services.bser_api import UID_ERROR, UID_NOT_FOUND, BSERAPIClient
-from services.notion_api import get_server_info
+from services.scrim_calendar import get_server_info
 
 if TYPE_CHECKING:
     from .team_data_manager import TeamDataManager
@@ -91,7 +91,7 @@ class MmrUpdater:
                         team_data_manager.mmr_fail_count = fail
 
                     # 신청이 없는 날에도 대시보드에 서버와 송출 여부를 표시
-                    info = await asyncio.to_thread(get_server_info)
+                    info = get_server_info()
                     stale = (time.monotonic() - last_refresh_at) >= self.REFRESH_BACKSTOP_SECONDS
                     if changed or final_run or team_data_manager._mmr_dirty or info != last_server_info or stale:
                         team_data_manager.request_dashboard_refresh()

@@ -9,7 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from services.notion_api import get_server_info
+from services.scrim_calendar import get_server_info
 
 from config.logging_config import get_logger
 from config.settings import settings

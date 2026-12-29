@@ -1,29 +1,17 @@
 import asyncio
 from datetime import date, datetime, time, timedelta
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, Optional, Tuple, Union
 
 import aiohttp
 
-from config.logging_config import get_logger
+from config.holidays import holiday_name, missing_year
+from config.logging_config import get_logger, log_once
 from config.settings import settings
 from utils.helpers import KST, get_current_kst_time
 
 logger = get_logger('holidays_api')
 
-BASE_URL = "https://holidays.hyunbin.page"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
-
-_holiday_cache: Dict[int, Dict[str, List[str]]] = {}
-# 임시공휴일이 추가될 수 있어 하루 한 번 다시 받고, 실패하면 10분 간격으로 다시 받음
-_holiday_day: Dict[int, date] = {}
-_holiday_tried: Dict[int, datetime] = {}
-HOLIDAY_RETRY = timedelta(minutes=10)
-_holiday_lock = asyncio.Lock()
-# 그해 자료를 받지 못했을 때만 씀. 설날, 추석, 대체공휴일은 해마다 달라 넣지 않음
-FIXED_HOLIDAYS = {
-    '01-01': '1월 1일', '03-01': '3·1절', '05-01': '노동절', '05-05': '어린이날', '06-06': '현충일',
-    '07-17': '제헌절', '08-15': '광복절', '10-03': '개천절', '10-09': '한글날', '12-25': '성탄절',
-}
 
 SEASON_URL = "https://open-api.bser.io/v2/data/Season"
 SEASON_RETRY = timedelta(minutes=10)
@@ -45,50 +33,6 @@ def _to_date(value: Optional[Union[date, datetime]]) -> date:
     if isinstance(value, datetime):
         return value.date()
     return value
-
-
-async def fetch_holidays(year: int) -> Dict[str, List[str]]:
-    # 조회 중에 들어온 호출은 빈 목록 대신 조회 결과를 기다림
-    async with _holiday_lock:
-        now = get_current_kst_time()
-        tried = _holiday_tried.get(year)
-        if _holiday_day.get(year) != now.date() and (tried is None or now - tried >= HOLIDAY_RETRY):
-            _holiday_tried[year] = now
-            data = await _request_holidays(year)
-            if data is not None:
-                _holiday_cache[year] = data
-                _holiday_day[year] = now.date()
-    return _holiday_cache.get(year, {})
-
-
-async def _request_holidays(year: int) -> Optional[Dict[str, List[str]]]:
-    url = f"{BASE_URL}/{year}.json"
-    try:
-        async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
-            async with session.get(url) as response:
-                response.raise_for_status()
-                data = await response.json(content_type=None)
-    except Exception as e:
-        logger.error(f"[공휴일] {year}년 공휴일 조회 실패 - {url}: {type(e).__name__} {e}")
-        return None
-
-    if not isinstance(data, dict):
-        logger.error(f"[공휴일] {year}년 응답 형식이 올바르지 않습니다: {type(data)}")
-        return None
-
-    logger.info(f"[공휴일] {year}년 공휴일 {len(data)}일 로드 완료")
-    return data
-
-
-async def get_holiday_names(
-    target_date: Optional[Union[date, datetime]] = None,
-) -> List[str]:
-    target = _to_date(target_date)
-    holidays = await fetch_holidays(target.year)
-    if not holidays:
-        fixed = FIXED_HOLIDAYS.get(f"{target:%m-%d}")
-        return [fixed] if fixed else []
-    return holidays.get(target.isoformat(), [])
 
 
 def _parse_season_time(value) -> Optional[datetime]:
@@ -199,7 +143,10 @@ async def regular_season_start() -> Optional[datetime]:
 
 async def get_rest_day_info(target_date: Optional[Union[date, datetime]] = None) -> Dict[str, bool]:
     target = _to_date(target_date)
-    weekend_or_holiday = target.weekday() >= 5 or bool(await get_holiday_names(target))
+    weekend_or_holiday = target.weekday() >= 5 or bool(holiday_name(target))
+    year = missing_year(get_current_kst_time().date())
+    if year and log_once(f'holidays-{year}', 86400):
+        logger.error(f"[공휴일] config/holidays.py에 {year}년 공휴일이 없습니다")
     try:
         preseason = await is_preseason(target)
     except Exception as e:

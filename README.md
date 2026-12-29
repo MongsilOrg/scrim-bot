@@ -70,7 +70,7 @@ python main.py
 | OPERATOR_LOG_PATH | 선택 | 운영진의 조 진행 기록 파일 경로.<br>기본값 `data/operator_log.jsonl` |
 | SCRIM_HISTORY_PATH | 선택 | 날짜별 조 편성 기록 파일 경로.<br>기본값 `data/scrim_history.jsonl` |
 | LABS_STATE_PATH | 선택 | 만든 Labs 대회 정보 파일 경로.<br>기본값 `data/labs_scrim.json` |
-| LABS_OPS_PATH | 선택 | Labs 운영 화면에서 받은 시드팀, 테스트 계정, 제재 사본 파일 경로.<br>기본값 `data/labs_ops.json` |
+| LABS_OPS_PATH | 선택 | Labs 운영 화면에서 받은 시드팀, 테스트 계정, 제재, 대회 일정 사본 파일 경로.<br>기본값 `data/labs_ops.json` |
 | LABS_LOGS_PATH | 선택 | Labs로 보내기 전인 기록 파일 경로.<br>기본값 `data/labs_logs.json` |
 | SENTRY_DSN | 선택 | Sentry 에러 추적 DSN |
 | NOTION_TOKEN | 선택 | 서버 상태 조회용 Notion 토큰 |

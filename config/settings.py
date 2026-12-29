@@ -85,10 +85,7 @@ class Settings:
     LOG_FILE: str = os.getenv('LOG_FILE', 'scrimbot.log')
 
     ANNOUNCEMENT_MESSAGE: str = os.getenv('ANNOUNCEMENT_MESSAGE', '')
-    CUSTOM_GAME_GUIDE_LINK: str = (
-        "[사용자 설정 대전 가이드]"
-        "(https://www.notion.so/mongsildev/30125b3fe9fb8082b0e4f286d2f45512?source=copy_link)"
-    )
+    CUSTOM_GAME_GUIDE_LINK: str = "[사용자 설정 대전 가이드](https://labs.mongsil.dev/er/scrim/guide)"
 
     MASTERS_STATE_PATH: str = os.getenv('MASTERS_STATE_PATH', 'data/masters_state.json')
 

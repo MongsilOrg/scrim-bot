@@ -1,4 +1,4 @@
-"""Labs 운영 화면 연동. 운영진과 투입 기록, 팀 기록을 보내고 시드팀, 테스트 계정, 제재 사본과 화면에서 고친 진행 명단, 자율 진행일을 받음."""
+"""Labs 운영 화면 연동. 운영진과 투입 기록, 팀 기록을 보내고 시드팀, 테스트 계정, 제재 사본과 화면에서 고친 진행 명단, 자율 진행일, 대회 일정을 받음."""
 import asyncio
 import hashlib
 import json
@@ -78,6 +78,11 @@ def sanctions() -> Optional[List[dict]]:
 def free_days() -> Set[str]:
     """운영 화면에서 지정한 자율 진행일"""
     return {day for day in (copy() or {}).get('free') or [] if isinstance(day, str)}
+
+
+def schedule() -> Optional[List[dict]]:
+    """대회와 패치 일정. 한 번도 받지 못했으면 None"""
+    return _rows('schedule')
 
 
 def _apply_days(days) -> bool:
@@ -200,6 +205,8 @@ async def sync(client: Optional[discord.Client] = None) -> bool:
         rev = data['rev']
         had_free = previous.get('free') or []
         free = sorted(d for d in data['free'] if isinstance(d, str)) if isinstance(data.get('free'), list) else had_free
+        if isinstance(data.get('schedule'), list) and data['schedule'] != previous.get('schedule'):
+            fresh['schedule'] = data['schedule']
         if not fresh and rev == previous.get('rev') and free == had_free:
             return True
         updated = {**previous, **fresh, 'rev': rev, 'free': free}

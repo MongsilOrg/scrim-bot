@@ -13,7 +13,7 @@ from config.settings import settings
 from models import role_requests, team_accounts
 from services import alerts, labs_api
 from services.image_generator import ImageHeader
-from services.notion_api import get_server_info
+from services.scrim_calendar import get_server_info
 from utils.helpers import (
     KST, get_current_kst_time, get_group_letter,
     get_group_role_mention,
@@ -173,7 +173,7 @@ class DiscordService:
                 logger.warning(f"[Discord] 조별 공지 메시지를 찾을 수 없음 - 조: {group_letter}조")
                 return False
 
-            info = await asyncio.to_thread(get_server_info)
+            info = get_server_info()
             # 자정이 지나 고쳐도 공지를 올린 날의 제목과 대회를 씀
             header, board_url = self._group_header(group_letter, target_message.created_at.astimezone(KST).date())
             # dict 삽입 순서가 곧 팀 번호 순서

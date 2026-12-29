@@ -151,6 +151,26 @@ class SyncTest(LabsOpsCase):
         labs_ops._copy, labs_ops._copy_loaded = None, False
         self.assertEqual(labs_ops.free_days(), set())
 
+    async def test_schedule_saved_and_kept_when_missing(self):
+        rows = [{'kind': 'patch', 'start': '2026-11-19', 'end': '', 'version': '13.1'}]
+        self.assertIsNone(labs_ops.schedule())
+        self.request.return_value = response(schedule=rows)
+        await labs_ops.sync(self.client)
+        with patch.object(labs_ops, 'save_json_atomic') as save:
+            await labs_ops.sync(self.client)
+            # schedule을 보내지 않는 Labs로 되돌아가도 받은 일정을 유지
+            self.request.return_value = response()
+            await labs_ops.sync(self.client)
+        save.assert_not_called()
+        # 재시작해도 파일에서 읽음
+        labs_ops._copy, labs_ops._copy_loaded = None, False
+        self.assertEqual(labs_ops.schedule(), rows)
+
+        # 같은 번호의 응답이어도 일정이 바뀌면 저장
+        self.request.return_value = response(schedule=[])
+        await labs_ops.sync(self.client)
+        self.assertEqual(self.saved()['schedule'], [])
+
     async def test_rev_follows_labs_without_posting(self):
         # 화면에서 바꾼 내용은 Labs 기록 화면에만 남아 봇은 받은 번호만 따라감
         self.request.return_value = response(rev=5, seeds=[{'team_name': '새팀', 'players': []}])

@@ -166,7 +166,7 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_first_run_queries_today_only(self):
         with mock.patch(
-            'services.notion_api.get_masters_dates', return_value=set()
+            'services.scrim_calendar.get_masters_dates', return_value=set()
         ) as get_dates:
             self.assertTrue(await self.manager.process_masters_days())
 
@@ -178,8 +178,8 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
         self._write_state('2026-08-09')
 
         with mock.patch(
-            'services.notion_api.get_masters_dates',
-            side_effect=Exception('notion down'),
+            'services.scrim_calendar.get_masters_dates',
+            side_effect=Exception('no schedule'),
         ) as get_dates, self.assertLogs('scrim-bot.warning_manager', level='ERROR'):
             self.assertFalse(await self.manager.process_masters_days())
 
@@ -192,7 +192,7 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
         self.extend.return_value = 2
 
         with mock.patch(
-            'services.notion_api.get_masters_dates',
+            'services.scrim_calendar.get_masters_dates',
             return_value={date(2026, 8, 11)},
         ):
             self.assertTrue(await self.manager.process_masters_days())
@@ -205,7 +205,7 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
         self.extend.side_effect = [1, None]
 
         with mock.patch(
-            'services.notion_api.get_masters_dates',
+            'services.scrim_calendar.get_masters_dates',
             return_value={date(2026, 8, 9), date(2026, 8, 11)},
         ), self.assertLogs('scrim-bot.warning_manager', level='ERROR'):
             self.assertFalse(await self.manager.process_masters_days())

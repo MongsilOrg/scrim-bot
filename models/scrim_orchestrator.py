@@ -11,7 +11,7 @@ from config.logging_config import get_logger
 from config.settings import settings
 from services import alerts, labs_api
 from services.holidays_api import get_rest_day_info
-from services.notion_api import get_server_info
+from services.scrim_calendar import get_server_info
 from utils.helpers import get_current_kst_time, get_next_scrim_date, is_assignment_window, resolve_scrim_date, time_tag
 from utils.scrim_history import record_assignment
 
@@ -504,7 +504,7 @@ class ScrimOrchestrator:
             rest = None
 
         try:
-            info = await asyncio.to_thread(get_server_info)
+            info = get_server_info()
         except Exception as e:
             logger.error(f"[Discord] 서버 정보 조회 실패, 조별 공지 보류: {e}", exc_info=True)
             return pending

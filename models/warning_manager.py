@@ -183,12 +183,10 @@ class WarningManager:
         if last_processed >= today:
             return True
 
-        from services.notion_api import get_masters_dates
+        from services.scrim_calendar import get_masters_dates
 
         try:
-            masters_days = await asyncio.to_thread(
-                get_masters_dates, last_processed + timedelta(days=1), today
-            )
+            masters_days = get_masters_dates(last_processed + timedelta(days=1), today)
         except Exception as e:
             logger.error(f"[경고관리] 마스터즈 일정 조회 실패: {e}", exc_info=True)
             return False

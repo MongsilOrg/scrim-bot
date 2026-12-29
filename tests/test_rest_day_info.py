@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+from config import holidays, logging_config
 from services import holidays_api
 from utils.helpers import KST
 
@@ -24,43 +25,46 @@ class TestRestDayInfo(unittest.IsolatedAsyncioTestCase):
 
     async def test_weekend_and_holiday_are_rest_days(self):
         cases = (
-            (date(2026, 8, 22), [], True),
-            (date(2026, 8, 23), [], True),
-            (date(2026, 8, 17), ["광복절"], True),
-            (date(2026, 8, 12), [], False),
-            (date(2026, 8, 17), [], False),
-            (date(2026, 8, 21), [], False),
-            (date(2026, 9, 1), [], False),
+            (date(2026, 8, 22), True),
+            (date(2026, 8, 23), True),
+            (date(2026, 8, 17), True),
+            (date(2026, 8, 12), False),
+            (date(2026, 8, 21), False),
+            (date(2027, 1, 1), True),
+            (date(2027, 9, 15), True),
+            (date(2027, 9, 17), False),
         )
-        for day, holidays, expected in cases:
-            with self.subTest(day=day, holidays=holidays), \
-                    patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=holidays)):
+        for day, expected in cases:
+            with self.subTest(day=day):
                 self.assertEqual((await holidays_api.get_rest_day_info(day))["is_rest_day"], expected)
 
-    async def test_fixed_holidays_without_year_data(self):
-        with patch("services.holidays_api.fetch_holidays", new=AsyncMock(return_value={})):
-            self.assertTrue((await holidays_api.get_rest_day_info(date(2027, 1, 1)))["is_rest_day"])
-            self.assertFalse((await holidays_api.get_rest_day_info(date(2026, 12, 31)))["is_rest_day"])
-        # 자료를 받은 해는 자료만 따름
-        with patch("services.holidays_api.fetch_holidays", new=AsyncMock(return_value={"2027-03-01": ["3·1절"]})):
-            self.assertFalse((await holidays_api.get_rest_day_info(date(2027, 1, 1)))["is_rest_day"])
+    async def test_missing_next_year_is_logged_in_december(self):
+        def now(day):
+            logging_config._log_once_at.clear()
+            return patch.object(holidays_api, "get_current_kst_time", return_value=datetime.fromisoformat(day).replace(tzinfo=KST))
+
+        with now("2027-12-01"), self.assertLogs("scrim-bot.holidays_api", level="ERROR") as logs:
+            await holidays_api.get_rest_day_info(date(2027, 12, 1))
+            await holidays_api.get_rest_day_info(date(2027, 12, 1))
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("2028년", logs.output[0])
+        for day in ("2027-11-30", "2026-12-31"):
+            with now(day), self.assertNoLogs("scrim-bot.holidays_api", level="ERROR"):
+                await holidays_api.get_rest_day_info(date.fromisoformat(day))
 
     async def test_designated_weekday_is_rest_day(self):
-        with patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=[])), \
-                patch("services.labs_ops.free_days", return_value={"2026-08-19"}):
+        with patch("services.labs_ops.free_days", return_value={"2026-08-19"}):
             self.assertTrue((await holidays_api.get_rest_day_info(date(2026, 8, 19)))["is_rest_day"])
             self.assertFalse((await holidays_api.get_rest_day_info(date(2026, 8, 20)))["is_rest_day"])
 
     async def test_preseason_weekday_is_rest_day(self):
-        with patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=[])), \
-                patch("services.holidays_api.is_preseason", new=AsyncMock(return_value=True)):
+        with patch("services.holidays_api.is_preseason", new=AsyncMock(return_value=True)):
             info = await holidays_api.get_rest_day_info(date(2026, 11, 12))
             self.assertTrue(info["is_rest_day"])
             self.assertTrue(info["is_preseason"])
 
     async def test_preseason_error_keeps_weekend(self):
-        with patch("services.holidays_api.get_holiday_names", new=AsyncMock(return_value=[])), \
-                patch("services.holidays_api.is_preseason", new=AsyncMock(side_effect=AttributeError)):
+        with patch("services.holidays_api.is_preseason", new=AsyncMock(side_effect=AttributeError)):
             info = await holidays_api.get_rest_day_info(date(2026, 8, 22))
             self.assertTrue(info["is_rest_day"])
             self.assertFalse(info["is_preseason"])
@@ -209,43 +213,16 @@ class TestPreseason(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("주말", text)
 
 
-class HolidayCacheTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        self.now = datetime(2026, 12, 31, 21, 0, tzinfo=KST)
-        self.request = AsyncMock(return_value={"2027-01-01": ["신정"]})
-        for target, value in (("_request_holidays", self.request), ("get_current_kst_time", lambda: self.now)):
-            patcher = patch.object(holidays_api, target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        for cache in (holidays_api._holiday_cache, holidays_api._holiday_day, holidays_api._holiday_tried):
-            patcher = patch.dict(cache, clear=True)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+class HolidayTableTest(unittest.TestCase):
+    def test_every_date_is_real_and_not_repeated(self):
+        for year, days in holidays.YEARLY.items():
+            for key in days:
+                self.assertTrue(holidays.holiday_name(date.fromisoformat(f"{year}-{key}")))
+                self.assertNotIn(key, holidays.FIXED)
 
-    async def test_failure_is_retried_after_ten_minutes(self):
-        self.request.return_value = None
-        for _ in range(3):
-            self.assertEqual(await holidays_api.fetch_holidays(2027), {})
-        self.assertEqual(self.request.await_count, 1)
-
-        self.now += timedelta(minutes=10)
-        self.request.return_value = {"2027-01-01": ["신정"]}
-        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 1)), ["신정"])
-
-    async def test_added_holiday_is_seen_next_day(self):
-        await holidays_api.fetch_holidays(2027)
-        await holidays_api.fetch_holidays(2027)
-        self.assertEqual(self.request.await_count, 1)
-
-        self.now += timedelta(days=1)
-        self.request.return_value = {"2027-01-01": ["신정"], "2027-01-04": ["임시공휴일"]}
-        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 4)), ["임시공휴일"])
-
-    async def test_next_day_failure_keeps_previous_list(self):
-        await holidays_api.fetch_holidays(2027)
-        self.now += timedelta(days=1)
-        self.request.return_value = None
-        self.assertEqual(await holidays_api.get_holiday_names(date(2027, 1, 1)), ["신정"])
+    def test_year_without_table_keeps_fixed_days(self):
+        self.assertEqual(holidays.holiday_name(date(2028, 1, 1)), "1월 1일")
+        self.assertEqual(holidays.holiday_name(date(2028, 1, 27)), "")
 
 
 if __name__ == "__main__":
