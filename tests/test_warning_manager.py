@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import tempfile
@@ -182,6 +183,12 @@ class ProcessMastersDaysTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await self.manager.process_masters_days())
         get_dates.assert_not_called()
         self.assertEqual(self._read_state(), '2026-08-09')
+
+    async def test_failure_is_retried_sooner(self):
+        sleep = mock.AsyncMock(side_effect=[None, asyncio.CancelledError])
+        with mock.patch.object(self.manager, 'process_masters_days', side_effect=[False, True]), mock.patch.object(wm_module.asyncio, 'sleep', new=sleep):
+            await self.manager.masters_loop()
+        self.assertEqual([c.args[0] for c in sleep.await_args_list], [WarningManager.MASTERS_RETRY_SECONDS, WarningManager.MASTERS_CHECK_SECONDS])
 
     async def test_fetch_failure_keeps_state(self):
         self._write_state('2026-08-09')

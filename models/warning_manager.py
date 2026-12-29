@@ -29,6 +29,7 @@ class WarningManager:
 
     MASTERS_STATE_FILE = settings.MASTERS_STATE_PATH
     MASTERS_CHECK_SECONDS = 3600
+    MASTERS_RETRY_SECONDS = 300
     MY_SANCTION_HISTORY_LIMIT = 5
 
     def __init__(self):
@@ -210,11 +211,12 @@ class WarningManager:
     async def masters_loop(self) -> None:
         try:
             while True:
+                done = False
                 try:
-                    await self.process_masters_days()
+                    done = await self.process_masters_days()
                 except Exception as e:
                     logger.error(f"[경고관리] 마스터즈 처리 실패: {e}", exc_info=True)
-                await asyncio.sleep(self.MASTERS_CHECK_SECONDS)
+                await asyncio.sleep(self.MASTERS_CHECK_SECONDS if done else self.MASTERS_RETRY_SECONDS)
         except asyncio.CancelledError:
             pass
 
