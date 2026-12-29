@@ -295,7 +295,7 @@ async def _open_account_change(
             original_team_name=team_name,
             original_team_data=current,
             new_team_data=dataclasses.replace(
-                current, accounts={key: ids for key, ids in chosen.items() if key in keys},
+                current, accounts={key: ids for key, ids in chosen.items() if key in keys}, late_accounts={},
             ),
             temp_message=message,
             is_roster_change=is_roster_change,
@@ -469,6 +469,8 @@ async def process_team_edit(
 
         new_team_mmr = await _fetch_team_mmr_or(team_processor, new_team_data, owner.mmr)
 
+        if current and not is_roster_change and not team_data_manager.can_cancel(current, user_id):
+            team_accounts.keep_late(new_team_data, current)
         new_team_data.updated_at = get_current_kst_time()
         replaced, replace_reason = await team_data_manager.replace_team(
             original_team_name, new_team_data, new_team_mmr, enforce_rules=not is_roster_change
@@ -590,7 +592,9 @@ async def substitute_players(
         names = [member.display_name for member in subs]
         players = [player for player in original.players if player not in out] + names
         accounts = {normalize_nickname_for_comparison(member.display_name): [str(member.id)] for member in subs}
-        new_team = dataclasses.replace(original, players=players, accounts=accounts, updated_at=get_current_kst_time())
+        new_team = dataclasses.replace(
+            original, players=players, accounts=accounts, late_accounts={}, updated_at=get_current_kst_time(),
+        )
         fetched_mmr = await _fetch_team_mmr_or(team_processor, new_team, 0.0)
         # 조편성이 끝난 뒤라 MMR은 표시에만 쓰임, 조회에 실패해도 대타가 조 채널에 들어가야 함
         new_mmr = fetched_mmr or original.mmr

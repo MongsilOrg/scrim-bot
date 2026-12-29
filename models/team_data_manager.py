@@ -11,7 +11,7 @@ from config.settings import settings
 from services import alerts, labs_logs
 from utils.helpers import effective_scrim_date, get_current_kst_time
 from utils.layout_helpers import format_kr_date, inline_code, warning_view
-from utils.validators import normalize_nickname_for_comparison, normalize_team_name
+from utils.validators import normalize_nickname_for_comparison, normalize_team_name, validate_discord_user_in_team
 
 from . import team_accounts
 from .team_data import TeamData
@@ -166,6 +166,8 @@ class TeamDataManager:
         assigned = self.is_team_assignment_started and not assigning
         filled = team_accounts.fill(self._guild(), [*self.teams.values(), *grouped], replace_left=not assigned)
         if filled:
+            for team, name in filled:
+                team.late_accounts[normalize_nickname_for_comparison(name)] = team.account(name)
             self.save_backup()
             self._report_filled(filled)
         if filled and assigned:
@@ -232,6 +234,18 @@ class TeamDataManager:
 
     def is_team_account(self, team: TeamData, user_id: str) -> bool:
         return team.user_id == user_id or user_id in team_accounts.account_ids(team)
+
+    def can_cancel(self, team: TeamData, user_id: str) -> bool:
+        return team.user_id == user_id or user_id in team_accounts.confirmed_ids(team)
+
+    def find_team_to_cancel(self, member: discord.Member) -> Optional[str]:
+        """취소할 수 있는 팀이 먼저이고, 없으면 거절 이유를 안내하도록 명단에 이름이 있는 팀. 계정은 연결하지 않음"""
+        user_id = str(member.id)
+        found = (
+            next((name for name, team in self.teams.items() if team.user_id == user_id), None)
+            or next((name for name, team in self.teams.items() if self.can_cancel(team, user_id)), None)
+        )
+        return found or next((name for name, team in self.teams.items() if validate_discord_user_in_team(team, member)), None)
 
     async def reset_team_data(self) -> None:
         try:

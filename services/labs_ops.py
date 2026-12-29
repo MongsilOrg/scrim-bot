@@ -82,6 +82,11 @@ def fresh() -> bool:
     return _synced_at is not None and time.monotonic() - _synced_at < FRESH_SECONDS
 
 
+def renames() -> List[dict]:
+    """같은 게임 계정으로 확인된 닉네임 변경 목록. id는 디스코드 계정"""
+    return [r for r in _rows('renames') or [] if all(isinstance(r.get(k), str) for k in ('id', 'from', 'to'))]
+
+
 def free_days() -> Set[str]:
     """운영 화면에서 지정한 자율 진행일"""
     return {day for day in (copy() or {}).get('free') or [] if isinstance(day, str)}
@@ -209,7 +214,7 @@ async def sync(client: Optional[discord.Client] = None) -> bool:
 
         # 여기부터 사본을 바꿀 때까지 await 없음
         _synced_at = time.monotonic()
-        changed = {key: data[key] for key in ('seeds', 'tests', 'sanctions') if isinstance(data.get(key), list)}
+        changed = {key: data[key] for key in ('seeds', 'tests', 'sanctions', 'renames') if isinstance(data.get(key), list)}
         previous = copy() or {}
         rev = data['rev']
         had_free = previous.get('free') or []
@@ -264,8 +269,10 @@ def start_sync(client: discord.Client) -> None:
         return
 
     async def run() -> None:
+        # 지난 명단을 읽는 models가 이 모듈을 불러와 모듈 수준에서는 순환
+        from services import labs_renames
         while True:
-            for step in (sync, sync_members, _flush_logs):
+            for step in (sync, sync_members, _flush_logs, labs_renames.check):
                 try:
                     await step(client)
                 except asyncio.CancelledError:

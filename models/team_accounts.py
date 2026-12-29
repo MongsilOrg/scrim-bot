@@ -41,12 +41,31 @@ def account_ids(team: TeamData) -> Set[str]:
     return set(team.member_ids.values())
 
 
+def confirmed_ids(team: TeamData) -> Set[str]:
+    """신청하거나 수정할 때 정한 계정. 별명만 같은 사람이 나중에 연결된 계정은 뺌"""
+    return {
+        user_id for name, user_id in team.member_ids.items()
+        if team.late_accounts.get(normalize_nickname_for_comparison(name)) != user_id
+    }
+
+
+def keep_late(new_team: TeamData, previous: TeamData) -> None:
+    """별명으로 연결된 사람이 수정하면 스스로 취소 권한을 얻지 못하게 그 사람이 정한 계정도 같게 표시"""
+    confirmed = confirmed_ids(previous) | {previous.user_id}
+    new_team.late_accounts = {
+        normalize_nickname_for_comparison(name): user_id
+        for name, user_id in new_team.member_ids.items() if user_id not in confirmed
+    }
+
+
 def carry(new_team: TeamData, previous: Iterable[TeamData]) -> None:
     """명단에 남은 이름은 앞서 저장한 계정을 그대로 씀. 별명을 바꿨어도 같은 사람"""
     for team in previous:
         for key, name in _keys(new_team).items():
-            if user_id := team.account(name):
-                new_team.accounts.setdefault(key, [user_id])
+            if key not in new_team.accounts and (user_id := team.account(name)):
+                new_team.accounts[key] = [user_id]
+                if team.late_accounts.get(key) == user_id:
+                    new_team.late_accounts[key] = user_id
 
 
 def changed_names(team: TeamData, previous: Iterable[TeamData]) -> List[str]:

@@ -15,6 +15,7 @@ from utils.layout_helpers import (
     send_response,
     send_error_message,
     format_kr_date,
+    inline_code,
     small,
 )
 from commands.team_pipeline import recall_failed_input, schedule_mmr_refresh
@@ -23,6 +24,7 @@ from models.team_data_manager import (
     PHASE_ASSIGNED, PHASE_CANCELLED, PHASE_CLOSED, PHASE_OPEN,
 )
 from models.warning_manager import MASTERS_NOT_DEDUCTED
+from services import labs_renames
 from utils.helpers import get_current_kst_time, get_team_members, is_admin, resolve_scrim_date, time_tag
 
 from .modals import TeamEditModal, TeamModal
@@ -83,9 +85,23 @@ def my_sanctions_view(summary: dict) -> LayoutView:
     return custom_view(counts, "", color, fields=fields)
 
 
-def applicant_only_cancel_msg(applicant_id: Optional[str]) -> str:
+def cancel_denied_msg(applicant_id: Optional[str]) -> str:
     target = f"신청자 <@{applicant_id}>" if applicant_id else "신청자"
-    return f"팀 취소는 신청자만 할 수 있습니다.\n{target}에게 요청해주세요."
+    return f"팀 신청은 신청자나 디스코드 계정이 연결된 팀원만 취소할 수 있습니다.\n{target}에게 취소를 요청해주세요."
+
+
+async def _send_cancel_dm(client: discord.Client, team_name: str, applicant_id: str, user: discord.abc.User) -> None:
+    try:
+        applicant = client.get_user(int(applicant_id)) or await client.fetch_user(int(applicant_id))
+        await applicant.send(
+            view=info_view(f"{user.mention} {inline_code(user.display_name)}님이 **{team_name}** 팀 신청을 취소했습니다."),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        logger.info(f"[취소DM] 발송 - {team_name}")
+    except discord.Forbidden:
+        logger.warning(f"[취소DM] 발송 실패, DM 차단 - {team_name}")
+    except Exception as e:
+        logger.error(f"[취소DM] 발송 실패 - {team_name}: {e}", exc_info=True)
 
 
 class TeamInputView(LayoutView):
@@ -189,7 +205,9 @@ class TeamInputView(LayoutView):
                 # 방금 실패한 입력이 지난 신청 기록보다 우선
                 prefill = recall_failed_input(str(interaction.user.id))
                 if prefill is None:
-                    prefill = user_team_cache.get(str(interaction.user.id)) or {}
+                    prefill = labs_renames.refresh(
+                        str(interaction.user.id), user_team_cache.get(str(interaction.user.id)) or {},
+                    )
                 modal = TeamModal(
                     default_team_name=prefill.get("team_name", ""),
                     default_players="\n".join(prefill.get("players", [])),
@@ -215,10 +233,8 @@ class TeamInputView(LayoutView):
         try:
             team_data_manager = BotManager.get_instance().get_team_data_manager()
 
-            user_team = team_data_manager.find_user_team(
-                str(interaction.user.id), interaction.user
-            )
-            
+            user_team = team_data_manager.find_team_to_cancel(interaction.user)
+
             if not user_team:
                 logger.info(f"[팀취소시도] 팀 없음 | 요청자: {interaction.user}")
                 await send_error_message(interaction, NO_OWN_TEAM_MSG)
@@ -227,9 +243,9 @@ class TeamInputView(LayoutView):
             logger.info(f"[팀취소시도] {user_team} | 요청자: {interaction.user}")
 
             team_data = team_data_manager.get_team_data(user_team)
-            if team_data and team_data.user_id != str(interaction.user.id):
-                logger.info(f"[팀취소거부] {user_team} | 사유: 신청자 아님 | 요청자: {interaction.user}")
-                await send_error_message(interaction, applicant_only_cancel_msg(team_data.user_id))
+            if team_data and not team_data_manager.can_cancel(team_data, str(interaction.user.id)):
+                logger.info(f"[팀취소거부] {user_team} | 사유: 팀 계정 아님 | 요청자: {interaction.user}")
+                await send_error_message(interaction, cancel_denied_msg(team_data.user_id))
                 return
 
             confirm_view = ConfirmView(
@@ -294,9 +310,10 @@ class TeamInputView(LayoutView):
                 logger.info(f"[팀취소거부] {team_name} | 사유: 팀 없음")
                 return error_view(TEAM_ALREADY_GONE_MSG)
             # 확인 카드가 표시된 사이 팀이 바뀔 수 있음
-            if team_info.user_id != str(interaction.user.id):
-                logger.info(f"[팀취소거부] {team_name} | 사유: 신청자 아님 | 요청자: {interaction.user}")
-                return error_view(applicant_only_cancel_msg(team_info.user_id))
+            if not team_data_manager.can_cancel(team_info, str(interaction.user.id)):
+                logger.info(f"[팀취소거부] {team_name} | 사유: 팀 계정 아님 | 요청자: {interaction.user}")
+                return error_view(cancel_denied_msg(team_info.user_id))
+            applicant_id = team_info.user_id if team_info.user_id != str(interaction.user.id) else None
             players, staff = get_team_members(team_info)
 
             success, failure_reason = await team_data_manager.remove_team(team_name)
@@ -308,8 +325,13 @@ class TeamInputView(LayoutView):
             staff_str = ', '.join(staff) if staff else '없음'
             team_data_manager.log_action(
                 "취소", interaction.user, team_name, players=players, staff=staff, ids=team_info.member_ids,
+                applicant_id=applicant_id,
             )
-            logger.info(f"[팀취소] {team_name} | 선수: [{players_str}] | 스태프: [{staff_str}]")
+            if applicant_id:
+                team_data_manager.spawn_task(
+                    _send_cancel_dm(interaction.client, team_name, applicant_id, interaction.user), keep=True,
+                )
+            logger.info(f"[팀취소] {team_name} | 요청자: {interaction.user} | 선수: [{players_str}] | 스태프: [{staff_str}]")
 
             schedule_mmr_refresh(team_data_manager)
             return success_view(f"**{team_name}** 팀 신청을 취소했습니다.")

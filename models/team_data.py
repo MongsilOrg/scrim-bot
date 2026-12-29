@@ -20,6 +20,8 @@ class TeamData:
     seed_name: Optional[str] = None
     # 정규화한 이름마다 정한 디스코드 계정 ID 하나, 예전 백업과 형식이 같은 목록
     accounts: Dict[str, List[str]] = field(default_factory=dict)
+    # 신청한 뒤 서버 별명만 보고 연결한 이름과 계정. 신청자가 확인하지 않아 팀을 취소할 수 없음
+    late_accounts: Dict[str, str] = field(default_factory=dict)
     
     def __post_init__(self):
         if self.created_at is None:
@@ -50,6 +52,7 @@ class TeamData:
             'is_seed': self.is_seed,
             'seed_name': self.seed_name,
             'accounts': self.accounts,
+            'late_accounts': self.late_accounts,
         }
         if self.mmr_updated_at:
             result['mmr_updated_at'] = self.mmr_updated_at.isoformat()
@@ -71,6 +74,7 @@ class TeamData:
         team.is_seed = data.get('is_seed', False)
         team.seed_name = data.get('seed_name')
         team.accounts = data.get('accounts') or {}
+        team.late_accounts = data.get('late_accounts') or {}
         for attr in ('mmr_updated_at', 'created_at', 'updated_at'):
             val = data.get(attr)
             if val:
