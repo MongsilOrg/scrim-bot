@@ -52,6 +52,7 @@ python main.py
 | ALERT_CHANNEL_ID | 선택 | 운영진 알림 채널 ID |
 | SCHEDULE_CHANNEL_ID | 선택 | 주간 일정 대시보드 채널 ID |
 | ROLE_REQUEST_CHANNEL_ID | 선택 | 권한 신청 버튼을 올릴 채널 ID |
+| QNA_CHANNEL_ID | 선택 | 시드 명단이 잘못됐을 때 글을 남길 채널 ID |
 | TICKET_CATEGORY_ID | 선택 | 티켓 채널이 있는 카테고리 ID.<br>오랫동안 대화가 없는 티켓을 자동으로 삭제 |
 | TEST_ACCOUNT_CONTACT_ID | 선택 | 테스트 계정 문의 안내에 표시할 사용자 ID |
 | GROUP_CATEGORY_PATTERN | 선택 | 조별 음성채널 카테고리 이름 패턴.<br>`{letter}` 자리에 조 문자가 들어감 |

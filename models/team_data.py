@@ -22,6 +22,8 @@ class TeamData:
     accounts: Dict[str, List[str]] = field(default_factory=dict)
     # 신청한 뒤 서버 별명만 보고 연결한 이름과 계정. 신청자가 확인하지 않아 팀을 취소할 수 없음
     late_accounts: Dict[str, str] = field(default_factory=dict)
+    # 시드로 인정된 때의 시드팀명과 선수. 운영진이 시드 명단을 고쳐도 시드권을 유지
+    kept_seed: Dict = field(default_factory=dict)
     
     def __post_init__(self):
         if self.created_at is None:
@@ -53,6 +55,7 @@ class TeamData:
             'seed_name': self.seed_name,
             'accounts': self.accounts,
             'late_accounts': self.late_accounts,
+            'kept_seed': self.kept_seed,
         }
         if self.mmr_updated_at:
             result['mmr_updated_at'] = self.mmr_updated_at.isoformat()
@@ -75,6 +78,7 @@ class TeamData:
         team.seed_name = data.get('seed_name')
         team.accounts = data.get('accounts') or {}
         team.late_accounts = data.get('late_accounts') or {}
+        team.kept_seed = data.get('kept_seed') or {}
         for attr in ('mmr_updated_at', 'created_at', 'updated_at'):
             val = data.get(attr)
             if val:

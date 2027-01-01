@@ -7,10 +7,9 @@ from discord.ext import commands
 from config.logging_config import get_logger, log_once
 from config.settings import settings
 from services.bser_api import BSERAPIClient
-from services import labs_ops
+from services import labs_ops, seed_check
 from services.image_generator import ImageGenerator, ImageHeader
-from utils.helpers import normalize_player_list
-from utils.validators import PLAYER_MAX, PLAYER_MIN, normalize_nickname_for_comparison
+from utils.validators import normalize_nickname_for_comparison
 
 from .team_data import TeamData
 from services.discord_service import DiscordService
@@ -76,18 +75,14 @@ class TeamProcessor:
         """MMR 조회용이라 원본 대소문자 유지."""
         return [player.strip() for player in team_data.players if player and player.strip()]
 
-    def _are_players_matching(self, players1: List[str], players2: List[str]) -> bool:
-        norm_players1 = set(normalize_player_list(players1))
-        norm_players2 = set(normalize_player_list(players2))
-        return norm_players1 == norm_players2 and PLAYER_MIN <= len(norm_players1) <= PLAYER_MAX
-    
     def ensure_seeds_marked(self, teams: Dict[str, TeamData]) -> Dict[str, int]:
         """반환 팀명별 우선순위, 1은 시드팀, 2는 비시드팀."""
-        seeds = labs_ops.seeds() or []
+        owners = seed_check.owners(teams, labs_ops.seeds() or [])
         team_priorities = {}
         for team_name, team_data in teams.items():
-            players = self._extract_players_only(team_data)
-            seed = next((s for s in seeds if self._are_players_matching(players, s.get("players", []))), None)
+            seed = owners.get(team_name)
+            if seed:
+                seed_check.remember(team_data, seed)
             team_data.is_seed = seed is not None
             team_data.seed_name = (seed.get("team_name") or None) if seed else None
             team_priorities[team_name] = 1 if seed else 2

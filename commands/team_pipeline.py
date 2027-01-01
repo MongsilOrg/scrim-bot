@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Tup
 import discord
 
 from bot.manager import BotManager
-from commands.ui.account_views import AccountResultView, AccountSelectView, account_note
+from commands.ui.account_views import NO_MENTIONS, AccountResultView, AccountSelectView, account_note
+from commands.ui.seed_views import SeedCheckView, result_line
 from commands.ui.warning_modals import REASON_TYPE, send_sanction_dm
 from utils.scrim_history import record_assignment
 from config.logging_config import get_logger
 from config.settings import settings
 from models import role_requests, team_accounts, user_team_cache
 from models.team_data import TeamData
-from services import alerts
+from services import alerts, seed_check
 from utils.helpers import get_current_kst_time, get_group_role_mention
 from utils.layout_helpers import error_view, info_view, inline_code, send_error_message, update_temp_message, warning_view
 from utils.validators import (
@@ -76,20 +77,79 @@ async def _handle_pipeline_exception(
         await send_error_message(interaction, generic_message)
 
 
-async def _validate_inputs(team_data: TeamData, temp_message: discord.Message) -> bool:
+@dataclasses.dataclass
+class SeedQuestion:
+    """시드 명단으로 바꿀지 물은 화면. 시드 명단으로 신청하지 못하면 이유와 함께 다시 표시"""
+    team: TeamData
+    found: seed_check.SeedCheck
+    action: str
+    loses: bool
+    user: discord.abc.User
+    check: Callable[[], seed_check.SeedCheck]
+    # 명단, 확인을 마쳤는지, 실패하면 돌아올 화면
+    run: Callable[[discord.Interaction, discord.Message, TeamData, bool, Optional["SeedQuestion"]], Awaitable[None]]
+
+    async def show(self, temp_message: discord.Message, *, error: str = "", qna: str) -> None:
+        view = SeedCheckView(
+            self.found, action=self.action, loses=self.loses, user_id=self.user.id, message=temp_message,
+            on_seed=self._use_seed, on_keep=self._keep, error=error, qna=qna,
+        )
+        await temp_message.edit(view=view, allowed_mentions=NO_MENTIONS)
+
+    async def _use_seed(self, interaction: discord.Interaction, message: discord.Message) -> None:
+        # 화면을 열어 둔 사이 시드 명단이 바뀌었으면 입력한 명단으로 처음부터 다시 판정
+        if self.check() != self.found:
+            await self.run(interaction, message, self.team, False, None)
+            return
+        await self.run(interaction, message, seed_check.with_seed_players(self.team, self.found, self.user), True, self)
+
+    async def _keep(self, interaction: discord.Interaction, message: discord.Message) -> None:
+        await self.run(interaction, message, self.team, True, None)
+
+
+def _check_seed(
+    team_data_manager: "TeamDataManager", team: TeamData, user: discord.abc.User, *, original_name: str = "",
+) -> seed_check.SeedCheck:
+    try:
+        return seed_check.check(
+            team, teams=team_data_manager.teams, guild=_guild(), applicant_id=str(user.id), original_name=original_name,
+        )
+    except Exception as e:
+        # 시드 확인이 실패해도 신청은 받음
+        logger.error(f"[시드확인] 판정 실패 - 팀명: {team.name}: {e}", exc_info=True)
+        return seed_check.SeedCheck(seed_check.UNKNOWN)
+
+
+async def _show_failure(
+    temp_message: discord.Message, text: str, question: Optional[SeedQuestion] = None, *,
+    again: bool = True, wrong_seed: bool = False,
+) -> None:
+    """again이면 두 버튼을 다시 표시, wrong_seed면 시드 명단이 잘못됐을 때의 안내도 표시"""
+    if question is None or not again:
+        await update_temp_message(temp_message, text, discord.Color.red())
+        return
+    try:
+        await question.show(temp_message, error=text, qna=f"그대로 {question.action}" if wrong_seed else "")
+    except Exception as e:
+        logger.error(f"[시드확인] 실패 안내 표시 실패: {e}", exc_info=True)
+
+
+async def _validate_inputs(
+    team_data: TeamData, temp_message: discord.Message, question: Optional[SeedQuestion] = None,
+) -> bool:
     is_name_valid, name_error = validate_team_name(team_data.name)
     if not is_name_valid:
-        await update_temp_message(temp_message, name_error, discord.Color.red())
+        await _show_failure(temp_message, name_error, question)
         return False
 
     is_duplicate_valid, duplicate_error = check_duplicate_members(team_data.players, team_data.staff)
     if not is_duplicate_valid:
-        await update_temp_message(temp_message, duplicate_error, discord.Color.red())
+        await _show_failure(temp_message, duplicate_error, question)
         return False
 
     is_valid, error_message = validate_team_data(team_data)
     if not is_valid:
-        await update_temp_message(temp_message, error_message, discord.Color.red())
+        await _show_failure(temp_message, error_message, question)
         return False
 
     return True
@@ -104,12 +164,14 @@ async def _validate_team_rules(
     is_edit: bool,
     original_team_name: Optional[str] = None,
     previous: Optional[TeamData] = None,
+    question: Optional[SeedQuestion] = None,
 ) -> Tuple[bool, bool]:
     """반환: 통과 여부, 서버 점검 여부."""
     team_name = team_data.name
     fail_tag = "팀수정실패" if is_edit else "팀신청실패"
     current_time = get_current_kst_time()
     local_error: Optional[str] = None
+    again = wrong_seed = False
 
     is_allowed, err = team_data_manager.check_team_time_rules(current_time)
     if not is_allowed:
@@ -121,6 +183,7 @@ async def _validate_team_rules(
         )
         if not is_allowed:
             local_error = err
+            again = True
 
     team_members = team_data.all_members
     real_members = [m for m in team_members if not team_processor.is_test_account(m)]
@@ -131,10 +194,11 @@ async def _validate_team_rules(
         )
         if not is_bot_valid:
             local_error = bot_error
+            again = wrong_seed = _has_conflicts(team_data_manager, team_data, original_team_name)
 
     if local_error is not None:
         logger.info(f"[{fail_tag}] {team_name} | 단계: 로컬검증 | 사유: {local_error}")
-        await update_temp_message(temp_message, local_error, discord.Color.red())
+        await _show_failure(temp_message, local_error, question, again=again, wrong_seed=wrong_seed)
         return False, False
 
     if not real_members:
@@ -156,10 +220,14 @@ async def _validate_team_rules(
             f"게임: [{', '.join(game_missing)}]"
         )
         msg = compose_member_check_error(guild_missing, game_missing)
-        await update_temp_message(temp_message, msg, discord.Color.red())
+        await _show_failure(temp_message, msg, question, wrong_seed=True)
         return False, False
 
     return True, is_maintenance
+
+
+def _has_conflicts(team_data_manager: "TeamDataManager", team: TeamData, exclude_team: Optional[str] = None) -> bool:
+    return bool(team_data_manager.find_member_conflicts(team.all_members, exclude_team=exclude_team))
 
 
 async def _fetch_team_mmr_or(team_processor: "TeamProcessor", team_data: TeamData, fallback_mmr: float) -> float:
@@ -309,11 +377,33 @@ NO_ACCOUNT_TO_CHANGE_TEXT = "바꿀 수 있는 계정이 없습니다."
 NOT_TEAM_ACCOUNT_TEXT = "이 팀의 신청자와 팀원만 수정할 수 있습니다."
 
 
+async def _ask_seed(temp_message: discord.Message, question: SeedQuestion) -> None:
+    await question.show(temp_message, qna=f"시드 명단으로 {question.action}")
+    found = question.found
+    logger.info(
+        f"[시드확인] {question.team.name} | 시드팀: {found.seed_name} | 빠짐: [{', '.join(found.missing)}] | "
+        f"스태프: [{', '.join(found.as_staff)}] | 명단에 없음: [{', '.join(found.extra)}]"
+    )
+
+
+def _remember_seed(team: TeamData, found: seed_check.SeedCheck) -> None:
+    if found.status == seed_check.SEED:
+        seed_check.remember(team, {'team_name': found.seed_name, 'players': found.players})
+
+
+def _seed_log(found: seed_check.SeedCheck) -> str:
+    return f"{found.status} {found.seed_name}".strip()
+
+
 async def process_team_registration(
     interaction: discord.Interaction,
     team_data: TeamData,
     temp_message: discord.Message,
+    *,
+    seed_checked: bool = False,
+    question: Optional[SeedQuestion] = None,
 ) -> None:
+    """seed_checked는 시드 확인 화면에서 고른 뒤, question은 시드 명단으로 바꿔 신청할 때"""
     team_name = team_data.name
     user_id = str(interaction.user.id)
     registered = False
@@ -321,7 +411,7 @@ async def process_team_registration(
         team_data_manager = BotManager.get_instance().get_team_data_manager()
         team_processor = BotManager.get_instance().get_team_processor()
 
-        if not await _validate_inputs(team_data, temp_message):
+        if not await _validate_inputs(team_data, temp_message, question):
             return
 
         team_data.user_id = user_id
@@ -338,11 +428,11 @@ async def process_team_registration(
                 if notice:
                     error_msg = f"{error_msg}\n\n{notice}"
                 logger.info(f"[팀신청실패] {team_name} | 단계: 신청자확인 | 신청자: {submitter_name} | 팀원: [{', '.join(all_members)}]")
-                await update_temp_message(temp_message, error_msg, discord.Color.red())
+                await _show_failure(temp_message, error_msg, question)
                 return
 
         passed, is_maintenance = await _validate_team_rules(
-            team_data_manager, team_processor, team_data, temp_message, is_edit=False
+            team_data_manager, team_processor, team_data, temp_message, is_edit=False, question=question
         )
         if not passed:
             return
@@ -350,17 +440,32 @@ async def process_team_registration(
         if await _ask_accounts(
             temp_message, team_data, label="신청",
             closed_text="10분 안에 계정을 선택하지 않아 팀을 신청하지 못했습니다.\n신청 및 수정을 다시 눌러주세요.",
-            retry=lambda new_interaction, message: process_team_registration(new_interaction, team_data, message),
+            retry=lambda new_interaction, message: process_team_registration(
+                new_interaction, team_data, message, seed_checked=seed_checked, question=question,
+            ),
         ):
+            return
+
+        check = functools.partial(_check_seed, team_data_manager, team_data, interaction.user)
+        found = check()
+        if found.status == seed_check.DIFFERS and not seed_checked:
+            await _ask_seed(temp_message, SeedQuestion(
+                team_data, found, "신청", False, interaction.user, check,
+                lambda new_interaction, message, team, checked, back: process_team_registration(
+                    new_interaction, team, message, seed_checked=checked, question=back,
+                ),
+            ))
             return
 
         team_mmr = await _fetch_team_mmr_or(team_processor, team_data, 0.0)
         team_data.mmr = team_mmr
 
+        _remember_seed(team_data, found)
         success, failure_reason = await team_data_manager.add_team(team_name, team_data, interaction.user)
         if not success:
             logger.info(f"[팀신청실패] {team_name} | 단계: 저장 | 사유: {failure_reason}")
-            await update_temp_message(temp_message, failure_reason, discord.Color.red())
+            conflict = _has_conflicts(team_data_manager, team_data)
+            await _show_failure(temp_message, failure_reason, question, again=conflict, wrong_seed=conflict)
             return
 
         registered = True
@@ -372,23 +477,22 @@ async def process_team_registration(
             "신청", interaction.user, team_name,
             players=team_data.players, staff=team_data.staff, ids=team_data.member_ids,
         )
-        logger.info(f"[팀신청] {team_name} | MMR: {team_mmr:.2f} | 선수: [{players_str}] | 스태프: [{staff_str}]")
+        found = check()
+        logger.info(
+            f"[팀신청] {team_name} | MMR: {team_mmr:.2f} | 선수: [{players_str}] | 스태프: [{staff_str}] | "
+            f"시드: {_seed_log(found)}"
+        )
 
         if is_maintenance:
             team_data_manager.mark_unverified(team_name)
-            success_msg = (
-                f"**{team_name}** 팀을 신청했습니다.\n"
-                f"선수: {discord.utils.escape_markdown(players_str)}\n"
-                f"스태프: {discord.utils.escape_markdown(staff_str)}\n"
-                f"{MAINTENANCE_SKIP_NOTICE}"
-            )
-        else:
-            success_msg = (
-                f"**{team_name}** 팀을 신청했습니다.\n"
-                f"선수: {discord.utils.escape_markdown(players_str)}\n"
-                f"스태프: {discord.utils.escape_markdown(staff_str)}\n"
-                f"{build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account)}"
-            )
+        success_msg = "\n".join(filter(None, [
+            f"**{team_name}** 팀을 신청했습니다.",
+            f"선수: {discord.utils.escape_markdown(players_str)}",
+            f"스태프: {discord.utils.escape_markdown(staff_str)}",
+            result_line(found),
+            MAINTENANCE_SKIP_NOTICE if is_maintenance
+            else build_team_mmr_line(team_mmr, team_data.players, team_processor.is_test_account),
+        ]))
         await _show_result(temp_message, success_msg, discord.Color.green(), team=team_data, viewer=interaction.user)
 
         schedule_mmr_refresh(team_data_manager)
@@ -405,7 +509,7 @@ async def process_team_registration(
         if registered:
             forget_failed_input(user_id)
         else:
-            remember_failed_input(user_id, team_data)
+            remember_failed_input(user_id, question.team if question else team_data)
 
 
 async def process_team_edit(
@@ -419,7 +523,10 @@ async def process_team_edit(
     is_roster_change: bool,
     apply_warning: bool = False,
     warning_reason: str = "대타",
+    seed_checked: bool = False,
+    question: Optional[SeedQuestion] = None,
 ) -> None:
+    """seed_checked와 question은 process_team_registration과 같음"""
     new_team_name = new_team_data.name
     user_id = str(interaction.user.id)
     replaced = False
@@ -434,7 +541,7 @@ async def process_team_edit(
                 logger.warning(f"[팀수정거부] {original_team_name} | 사유: 팀 계정 아님 | 요청자: {interaction.user}")
                 await update_temp_message(temp_message, NOT_TEAM_ACCOUNT_TEXT, discord.Color.red())
                 return
-            if not await _validate_inputs(new_team_data, temp_message):
+            if not await _validate_inputs(new_team_data, temp_message, question):
                 return
 
         # 관리자가 수정해도 신청자 user_id 유지, 예비팀으로 바꾸면 신청자와 MMR 대체값은 예비팀 것
@@ -442,6 +549,7 @@ async def process_team_edit(
         owner = reserve or original_team_data
         new_team_data.user_id = owner.user_id or user_id
         new_team_data.created_at = owner.created_at
+        new_team_data.kept_seed = new_team_data.kept_seed or owner.kept_seed
         team_accounts.carry(new_team_data, [team for team in (reserve, current) if team])
         # 조편성 뒤 나간 선수의 계정을 바꾸면 이름이 같은 다른 사람이 역할과 제재를 받음
         team_accounts.fill(_guild(), [new_team_data], replace_left=not is_roster_change)
@@ -451,7 +559,7 @@ async def process_team_edit(
             passed, is_maintenance = await _validate_team_rules(
                 team_data_manager, team_processor, new_team_data, temp_message,
                 is_edit=True, original_team_name=original_team_name,
-                previous=current or original_team_data,
+                previous=current or original_team_data, question=question,
             )
             if not passed:
                 return
@@ -463,8 +571,31 @@ async def process_team_edit(
                 new_interaction, group_letter=group_letter, original_team_name=original_team_name,
                 original_team_data=original_team_data, new_team_data=new_team_data, temp_message=message,
                 is_roster_change=is_roster_change, apply_warning=apply_warning, warning_reason=warning_reason,
+                seed_checked=seed_checked, question=question,
             ),
         ):
+            return
+
+        check = functools.partial(
+            _check_seed, team_data_manager, new_team_data, interaction.user, original_name=original_team_name,
+        )
+        # 조편성이 끝난 뒤에는 시드를 쓰지 않음
+        found = None if is_roster_change else check()
+        before = current or original_team_data
+        if (
+            found and found.status == seed_check.DIFFERS and not seed_checked
+            and not seed_check.same_players(new_team_data.players, before.players)
+        ):
+            held = _check_seed(team_data_manager, before, interaction.user, original_name=original_team_name)
+            await _ask_seed(temp_message, SeedQuestion(
+                new_team_data, found, "수정",
+                held.status == seed_check.SEED and held.seed_name == found.seed_name, interaction.user, check,
+                lambda new_interaction, message, team, checked, back: process_team_edit(
+                    new_interaction, original_team_name=original_team_name, original_team_data=original_team_data,
+                    new_team_data=team, temp_message=message, is_roster_change=False,
+                    seed_checked=checked, question=back,
+                ),
+            ))
             return
 
         new_team_mmr = await _fetch_team_mmr_or(team_processor, new_team_data, owner.mmr)
@@ -472,12 +603,15 @@ async def process_team_edit(
         if current and not is_roster_change and not team_data_manager.can_cancel(current, user_id):
             team_accounts.keep_late(new_team_data, current)
         new_team_data.updated_at = get_current_kst_time()
+        if found:
+            _remember_seed(new_team_data, found)
         replaced, replace_reason = await team_data_manager.replace_team(
             original_team_name, new_team_data, new_team_mmr, enforce_rules=not is_roster_change
         )
         if not replaced:
             # 모달이 열린 사이 팀이 취소, 개명되었거나 마감 시각, 중복 검사에 걸린 경우
-            await update_temp_message(temp_message, replace_reason, discord.Color.red())
+            conflict = bool(question) and _has_conflicts(team_data_manager, new_team_data, original_team_name)
+            await _show_failure(temp_message, replace_reason, question, again=conflict, wrong_seed=conflict)
             return
 
         user_team_cache.save(user_id, new_team_data)
@@ -517,6 +651,7 @@ async def process_team_edit(
         show_result = functools.partial(
             _send_edit_result, temp_message, team_processor, new_team_data, new_team_mmr, diff, is_maintenance,
             roster_warnings=roster_warnings, viewer=interaction.user,
+            seed_line=result_line(check()) if found else "",
             is_roster_change=is_roster_change, group_letter=group_letter,
         )
         # 버튼 화면이 둘이면 앞의 것이 10분 뒤 제재 결과를 덮어써서, 제재 뒤에 다시 그릴 카드에는 버튼을 넣지 않음
@@ -559,7 +694,9 @@ async def process_team_edit(
             if replaced:
                 forget_failed_input(user_id)
             else:
-                remember_failed_input(user_id, new_team_data, original_team_name=original_team_name)
+                remember_failed_input(
+                    user_id, question.team if question else new_team_data, original_team_name=original_team_name,
+                )
 
 
 def _record_roster_change(
@@ -724,14 +861,16 @@ async def _send_edit_result(
     is_roster_change: bool,
     group_letter: Optional[str],
     roster_warnings: List[str],
+    seed_line: str = "",
     sanction_line: str = "",
     changeable: bool = True,
 ) -> None:
     if is_maintenance:
-        body = f"**{new_team_data.name}** 팀을 수정했습니다.\n{MAINTENANCE_SKIP_NOTICE}"
+        rows = [seed_line, MAINTENANCE_SKIP_NOTICE]
     else:
         mmr_line = build_team_mmr_line(new_team_mmr, new_team_data.players, team_processor.is_test_account)
-        body = "\n".join([f"**{new_team_data.name}** 팀을 수정했습니다.", *diff, mmr_line])
+        rows = [*diff, seed_line, mmr_line]
+    body = "\n".join(filter(None, [f"**{new_team_data.name}** 팀을 수정했습니다.", *rows]))
     if sanction_line:
         body += f"\n{sanction_line}"
     if roster_warnings:

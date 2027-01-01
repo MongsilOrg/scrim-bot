@@ -95,6 +95,17 @@ class TeamDataManager:
         except Exception as e:
             logger.warning(f"[팀데이터] 대시보드 갱신 요청 실패: {e}")
 
+    def mark_seeds(self) -> None:
+        """시드 명단을 바꾸기 전후에 부름. 바뀌기 전에 시드였던 팀의 선수를 백업에 남겨 시드권을 유지"""
+        if self.is_team_assignment_started or self.groups is not None or not self.teams:
+            return
+        before = {name: (team.is_seed, team.seed_name, team.kept_seed) for name, team in self.teams.items()}
+        BotManager.get_instance().get_team_processor().ensure_seeds_marked(self.teams)
+        if before != {name: (team.is_seed, team.seed_name, team.kept_seed) for name, team in self.teams.items()}:
+            self._mmr_dirty = True
+            self.save_backup()
+            self.request_dashboard_refresh()
+
     def registration_phase(self, current_time: Optional[datetime] = None) -> str:
         """조편성 완료와 팀 부족 취소는 둘 다 last_auto_assignment를 남기고 조 저장 여부만 다름."""
         if current_time is None:

@@ -113,6 +113,16 @@ class SyncTest(LabsOpsCase):
         labs_ops._copy, labs_ops._copy_loaded = None, False
         self.assertEqual(labs_ops.tests(), {'테스트A': 5800.5})
 
+    async def test_teams_are_marked_before_and_after_the_seed_list_changes(self):
+        seen = []
+        manager = labs_ops.BotManager.get_instance.return_value.get_team_data_manager.return_value
+        manager.mark_seeds.side_effect = lambda: seen.append(labs_ops.seeds())
+        old, new = [{'team_name': '시드A', 'players': ['a']}], [{'team_name': '시드A', 'players': ['b']}]
+        for seeds in (old, new, new):
+            self.request.return_value = response(seeds=seeds)
+            self.assertTrue(await labs_ops.sync(self.client))
+        self.assertEqual(seen, [None, old, old, new])
+
     async def test_unchanged_response_keeps_previous_copy_and_sends_rev(self):
         self.request.return_value = response(seeds=[], tests=[], sanctions=[{'kind': '주의'}])
         await labs_ops.sync(self.client)

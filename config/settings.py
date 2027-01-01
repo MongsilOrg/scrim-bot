@@ -46,6 +46,7 @@ class Settings:
     ALERT_CHANNEL_ID: int = _parse_int(os.getenv('ALERT_CHANNEL_ID', '1390999095962767380'))
     SCHEDULE_CHANNEL_ID: int = _parse_int(os.getenv('SCHEDULE_CHANNEL_ID', '1485653533637476512'))
     ROLE_REQUEST_CHANNEL_ID: int = _parse_int(os.getenv('ROLE_REQUEST_CHANNEL_ID', '1437430323288871012'))
+    QNA_CHANNEL_ID: int = _parse_int(os.getenv('QNA_CHANNEL_ID', '1092450904982163527'))
     TICKET_CATEGORY_ID: int = _parse_int(os.getenv('TICKET_CATEGORY_ID', '1255872853107277875'))
 
     GROUP_CHANNEL_IDS: dict = _parse_group_channel_ids(os.getenv('GROUP_CHANNEL_IDS', ''))

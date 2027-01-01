@@ -224,12 +224,24 @@ async def sync(client: Optional[discord.Client] = None) -> bool:
         if not changed and rev == previous.get('rev') and free == had_free:
             return True
         updated = {**previous, **changed, 'rev': rev, 'free': free}
+        new_seeds = updated.get('seeds') != previous.get('seeds')
+        if new_seeds:
+            _mark_seeds()
         try:
             save_json_atomic(settings.LABS_OPS_PATH, updated)
         except OSError as e:
             logger.error(f"[운영툴] 사본 저장 실패: {e}")
         _copy = updated
+        if new_seeds:
+            _mark_seeds()
         return True
+
+
+def _mark_seeds() -> None:
+    try:
+        BotManager.get_instance().get_team_data_manager().mark_seeds()
+    except Exception as e:
+        logger.error(f"[운영툴] 신청한 팀에 시드 명단 반영 실패: {e}", exc_info=True)
 
 
 def _avatar(member: discord.Member) -> str:

@@ -3,6 +3,7 @@ from unittest import mock
 
 from models.team_data import TeamData
 from models.team_processor import TeamProcessor
+from services import seed_check
 
 
 def make_processor():
@@ -191,7 +192,7 @@ class PlayersMatchingTest(unittest.TestCase):
         )
         for left, right, expected in cases:
             with self.subTest(left=left, right=right):
-                self.assertIs(make_processor()._are_players_matching(left, right), expected)
+                self.assertIs(seed_check.same_players(left, right), expected)
 
 
 class EnsureSeedsMarkedTest(unittest.TestCase):
