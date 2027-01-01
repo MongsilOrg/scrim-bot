@@ -63,7 +63,7 @@ class SeedCheckView(LayoutView):
         if error:
             self.add_item(status_card(error, Color.red()))
         card = Container(TextDisplay(_question(found, action, loses=loses)), accent_colour=Color.orange())
-        if qna:
+        if qna and settings.QNA_CHANNEL_ID:
             card.add_item(TextDisplay(f"시드 명단이 잘못됐다면 {qna}한 뒤 <#{settings.QNA_CHANNEL_ID}>에 글을 남겨주세요."))
         card.add_item(ActionRow(self.seed_button, self.keep_button))
         self.add_item(card)

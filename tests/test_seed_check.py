@@ -442,3 +442,8 @@ class ViewTest(SeedCase):
         self.assertIn(r'**a\_b\*** 시드권', texts(view)[0])
         self.assertIn(r'빠진 선수: **\_가\_**', texts(view)[0])
         self.assertTrue(view.to_components())
+
+    async def test_note_is_left_out_without_the_channel(self):
+        with mock.patch.object(team_pipeline.settings, 'QNA_CHANNEL_ID', 0):
+            message = await self.register(['은하수길', '모래시계탑', '라벤더차', '나침반'])
+        self.assertEqual(message.last, ASK[:1])
